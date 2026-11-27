@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  Nibble-IT.nl - QNibbler {{.Meta.ReporterVersion}}
+  Code with love by: Robert de Laat
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} – {{.Meta.Generated.Format "2006-01-02 15:04"}}</title>
+<style>
+  :root {
+    --brand: #026E9F; --bg: #ffffff; --fg: #1d2733; --muted: #66717d; --line: #dde3e8;
+    --zebra: #f4f7f9; --hover: #e6eef3; --card: #f8fafb;
+    --ok: #2e9d62; --info: #6f859a; --skipped: #9aa5b1; --warn: #e39b1b; --error: #8e6bc8; --crit: #d64e5b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14191f; --fg: #e3e8ed; --muted: #9aa6b2; --line: #2c353f; --zebra: #1a2129;
+            --hover: #232c36; --card: #1a2027; --brand: #3d9fd0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .container { margin: 0 auto; max-width: 1180px; padding: 24px 28px 64px; }
+  a { color: var(--brand); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+  header { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  header img { height: 48px; }
+  h1 { color: var(--brand); font-size: 28px; margin: 0; }
+  h2 { color: var(--brand); font-size: 22px; margin: 40px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--brand); }
+  h3 { font-size: 17px; margin: 0; }
+  table { border-collapse: collapse; width: auto; min-width: 50%; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+  thead th { background: var(--brand); color: #fff; font-weight: 600; position: sticky; top: 0; }
+  tbody tr:nth-child(even) { background: var(--zebra); }
+  tbody tr:hover { background: var(--hover); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.null { color: var(--muted); font-style: italic; }
+  table.meta { width: auto; min-width: 46%; }
+  table.meta td:first-child { font-weight: 600; white-space: nowrap; }
+  code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; white-space: pre-wrap; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 16px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 8px; padding: 10px 14px; }
+  .card .n { font-size: 28px; font-weight: 700; color: var(--c); line-height: 1.1; }
+  .card .t { color: var(--muted); font-size: 13px; }
+  .ok { --c: var(--ok); } .info { --c: var(--info); } .skipped { --c: var(--skipped); }
+  .warn { --c: var(--warn); } .error { --c: var(--error); } .crit { --c: var(--crit); }
+  .pill { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          color: #fff; background: var(--c); vertical-align: middle; white-space: nowrap; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--c); margin-right: 8px; vertical-align: middle; }
+  .overall { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: 10px;
+             background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--c); }
+  .overall .big { font-size: 20px; font-weight: 700; color: var(--c); }
+
+  .findings li { margin: 4px 0; }
+  .toc { columns: 2; padding-left: 0; list-style: none; }
+  .toc li { margin: 4px 0; break-inside: avoid; }
+  .toc ol { list-style: none; padding-left: 20px; font-size: 13.5px; }
+
+  .check { margin: 18px 0 26px; padding-bottom: 18px; border-bottom: 1px dashed var(--line); }
+  .check-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .check-head .time { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .explain { color: var(--muted); margin: 4px 0 10px; }
+  .reason { margin: 8px 0; padding: 8px 12px; border-radius: 6px; background: var(--card); border-left: 4px solid var(--c); }
+  .reason .advice { display: block; color: var(--muted); }
+  .empty { color: var(--muted); font-style: italic; }
+  .scroll { overflow-x: auto; max-width: 100%; }
+  details.sql summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; }
+  svg.chart { max-width: 100%; height: auto; margin: 10px 0; font-family: inherit; }
+  svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+  svg.chart .tick, svg.chart .axis-title, svg.chart .muted { fill: var(--muted); font-size: 11px; }
+  svg.chart .label { fill: var(--fg); font-size: 12px; }
+  svg.chart .value { fill: var(--muted); font-size: 11px; }
+  tr.js-hidden { display: none; }
+  .toggle-btn, .filter-btn { margin-top: 8px; padding: 6px 16px; background: var(--brand); color: #fff; border: 0;
+                             border-radius: 5px; cursor: pointer; font-size: 13.5px; }
+  .filter-btn { background: transparent; color: var(--brand); border: 1px solid var(--brand); }
+  body.only-findings .check.info, body.only-findings .check.ok, body.only-findings .check.skipped { display: none; }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 48px; }
+  @media print {
+    .toggle-btn, .filter-btn { display: none; }
+    tr.js-hidden { display: table-row; }
+    thead th { position: static; }
+    .check { break-inside: avoid-page; }
+    body { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+  <a href="https://www.nibble-it.nl"><img src="https://www.nibble-it.nl/wp-content/uploads/2024/11/nibble-logo.png" alt="Nibble-IT" onerror="this.style.display='none'"></a>
+  <h1 id="toc">{{.Title}}</h1>
+</header>
+<hr>
+<table class="meta">
+  <tr><td>Reporter version</td><td>QNibbler {{.Meta.ReporterVersion}}</td></tr>
+  <tr><td>Reporter author</td><td>R. de Laat</td></tr>
+  <tr><td>Report generated</td><td>{{.Meta.Generated.Format "2006-01-02 15:04:05"}} ({{duration .Duration}})</td></tr>
+  <tr><td>Server version</td><td>{{if .ServerVersion}}PostgreSQL {{.ServerVersion}}{{else}}unknown{{end}}</td></tr>
+  <tr><td>Connect string used</td><td><code>{{.Meta.Connection}}</code></td></tr>
+</table>
+
+{{$overall := .Overall}}
+<h2>Health summary</h2>
+<div class="overall {{$overall.Class}}">
+  <span class="big">{{if eq $overall.String "Critical"}}Needs attention now{{else if eq $overall.String "Warning"}}Some things to look at{{else if eq $overall.String "Error"}}Some checks failed{{else}}All checks passed{{end}}</span>
+  <span class="explain">{{.Count 5}} critical, {{.Count 3}} warnings, {{.Count 4}} failed, {{.Count 1}} passed</span>
+</div>
+<div class="cards">
+{{range statuses}}<div class="card {{.Class}}"><div class="n">{{$.Count .}}</div><div class="t">{{.String}}</div></div>
+{{end}}</div>
+
+{{with .Findings}}
+<h3>Findings</h3>
+<ul class="findings">
+{{range .}}<li><span class="pill {{.Status.Class}}">{{.Status}}</span> <a href="#{{.Anchor}}">{{.Check.Title}}</a> – {{.Reason}}</li>
+{{end}}</ul>
+<button class="filter-btn" id="only-findings">Show only findings</button>
+{{end}}
+
+<h2>Table of contents</h2>
+<ul class="toc">
+{{range $gi, $g := .Groups}}<li><span class="dot {{$g.Status.Class}}"></span><a href="#{{$g.Group.ID}}">{{add $gi 1}}. {{$g.Group.Title}}</a>
+  <ol>{{range $g.Checks}}<li><span class="dot {{.Status.Class}}"></span><a href="#{{.Anchor}}">{{.Check.Title}}</a></li>{{end}}</ol>
+</li>
+{{end}}</ul>
+
+{{range $gi, $g := .Groups}}
+<h2 id="{{$g.Group.ID}}">&#8614; {{add $gi 1}}. {{$g.Group.Title}}</h2>
+{{range $c := $g.Checks}}
+<section class="check {{$c.Status.Class}}" id="{{$c.Anchor}}">
+  <div class="check-head">
+    <span class="pill {{$c.Status.Class}}">{{$c.Status}}</span>
+    <h3>{{$c.Check.Title}}</h3>
+    <span class="time">{{if $c.Duration}}{{duration $c.Duration}}{{end}} · <a href="#toc">top</a></span>
+  </div>
+  {{with $c.Check.Explain}}<div class="explain">{{.}}</div>{{end}}
+  {{if $c.Reason}}<div class="reason {{$c.Status.Class}}">{{$c.Reason}}{{with $c.Advice}}<span class="advice">{{.}}</span>{{end}}</div>{{end}}
+  {{if $c.Err}}<pre>{{$c.Err}}</pre>{{end}}
+  {{with $res := $c.Result}}
+    {{if $res.HasColumns}}
+      {{if $res.Rows}}
+      {{chart $c}}
+      {{$num := numcols $res}}
+      <div class="table-container">
+      <div class="scroll"><table>
+        <thead><tr>{{range $res.Columns}}<th>{{.}}</th>{{end}}</tr></thead>
+        <tbody>
+        {{range $i, $row := $res.Rows}}<tr>{{range $j, $cell := $row}}{{if $res.IsNull $i $j}}<td class="null">NULL</td>{{else}}<td{{if index $num $j}} class="num"{{end}}>{{$cell}}</td>{{end}}{{end}}</tr>
+        {{end}}</tbody>
+      </table></div>
+      {{if $res.Truncated}}<div class="explain">Showing {{thousands (len $res.Rows)}} of {{thousands $res.TotalRows}} rows.</div>{{end}}
+      <button class="toggle-btn">Show more</button>
+      </div>
+      {{else}}<div class="empty">No rows.</div>{{end}}
+    {{else}}<div class="empty">{{$res.Tag}}</div>{{end}}
+  {{end}}
+  <details class="sql"><summary>SQL</summary><pre>{{trimsql $c.Check.SQL}}</pre></details>
+</section>
+{{end}}
+{{end}}
+
+<footer>
+  <hr>
+  Generated by QNibbler {{.Meta.ReporterVersion}} – Nibble-IT PostgreSQL Database Browser. Values come straight from the
+  PostgreSQL statistics views; counters are cumulative since the last statistics reset.
+</footer>
+</div>
+<script>
+// Long tables: show the first 10 rows, with a button for the rest (one per table).
+document.querySelectorAll('.table-container').forEach(function (box) {
+  var rows = box.querySelectorAll('tbody tr');
+  var btn = box.querySelector('.toggle-btn');
+  if (rows.length <= 10) { btn.style.display = 'none'; return; }
+  rows.forEach(function (r, i) { if (i >= 10) r.classList.add('js-hidden'); });
+  btn.textContent = 'Show all ' + rows.length + ' rows';
+  btn.addEventListener('click', function () {
+    var open = btn.dataset.open === '1';
+    rows.forEach(function (r, i) { if (i >= 10) r.classList.toggle('js-hidden', open); });
+    btn.dataset.open = open ? '0' : '1';
+    btn.textContent = open ? 'Show all ' + rows.length + ' rows' : 'Show less';
+  });
+});
+var f = document.getElementById('only-findings');
+if (f) f.addEventListener('click', function () {
+  var on = document.body.classList.toggle('only-findings');
+  f.textContent = on ? 'Show all checks' : 'Show only findings';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,136 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Sort",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Startup Cost": 7519.16,
+      "Total Cost": 7519.17,
+      "Plan Rows": 3,
+      "Plan Width": 43,
+      "Output": ["c.country", "(count(*))", "(sum(o.amount))"],
+      "Sort Key": ["(count(*)) DESC"],
+      "Plans": [
+        {
+          "Node Type": "Aggregate",
+          "Strategy": "Sorted",
+          "Partial Mode": "Finalize",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 7518.72,
+          "Total Cost": 7519.14,
+          "Plan Rows": 3,
+          "Plan Width": 43,
+          "Output": ["c.country", "count(*)", "sum(o.amount)"],
+          "Group Key": ["c.country"],
+          "Plans": [
+            {
+              "Node Type": "Gather Merge",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 7518.72,
+              "Total Cost": 7519.07,
+              "Plan Rows": 3,
+              "Plan Width": 43,
+              "Output": ["c.country", "(PARTIAL count(*))", "(PARTIAL sum(o.amount))"],
+              "Workers Planned": 1,
+              "Plans": [
+                {
+                  "Node Type": "Sort",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 6518.71,
+                  "Total Cost": 6518.72,
+                  "Plan Rows": 3,
+                  "Plan Width": 43,
+                  "Output": ["c.country", "(PARTIAL count(*))", "(PARTIAL sum(o.amount))"],
+                  "Sort Key": ["c.country"],
+                  "Plans": [
+                    {
+                      "Node Type": "Aggregate",
+                      "Strategy": "Hashed",
+                      "Partial Mode": "Partial",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Startup Cost": 6518.65,
+                      "Total Cost": 6518.69,
+                      "Plan Rows": 3,
+                      "Plan Width": 43,
+                      "Output": ["c.country", "PARTIAL count(*)", "PARTIAL sum(o.amount)"],
+                      "Group Key": ["c.country"],
+                      "Planned Partitions": 0,
+                      "Plans": [
+                        {
+                          "Node Type": "Hash Join",
+                          "Parent Relationship": "Outer",
+                          "Parallel Aware": false,
+                          "Async Capable": false,
+                          "Join Type": "Inner",
+                          "Startup Cost": 559.00,
+                          "Total Cost": 5968.35,
+                          "Plan Rows": 73374,
+                          "Plan Width": 7,
+                          "Output": ["c.country", "o.amount"],
+                          "Inner Unique": true,
+                          "Hash Cond": "(o.customer_id = c.id)",
+                          "Plans": [
+                            {
+                              "Node Type": "Seq Scan",
+                              "Parent Relationship": "Outer",
+                              "Parallel Aware": true,
+                              "Async Capable": false,
+                              "Relation Name": "orders",
+                              "Schema": "public",
+                              "Alias": "o",
+                              "Startup Cost": 0.00,
+                              "Total Cost": 5215.58,
+                              "Plan Rows": 73799,
+                              "Plan Width": 8,
+                              "Output": ["o.id", "o.customer_id", "o.amount", "o.status", "o.created"],
+                              "Filter": "(o.status = 'paid'::text)"
+                            },
+                            {
+                              "Node Type": "Hash",
+                              "Parent Relationship": "Inner",
+                              "Parallel Aware": false,
+                              "Async Capable": false,
+                              "Startup Cost": 309.00,
+                              "Total Cost": 309.00,
+                              "Plan Rows": 20000,
+                              "Plan Width": 7,
+                              "Output": ["c.country", "c.id"],
+                              "Plans": [
+                                {
+                                  "Node Type": "Seq Scan",
+                                  "Parent Relationship": "Outer",
+                                  "Parallel Aware": false,
+                                  "Async Capable": false,
+                                  "Relation Name": "customers",
+                                  "Schema": "public",
+                                  "Alias": "c",
+                                  "Startup Cost": 0.00,
+                                  "Total Cost": 309.00,
+                                  "Plan Rows": 20000,
+                                  "Plan Width": 7,
+                                  "Output": ["c.country", "c.id"]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

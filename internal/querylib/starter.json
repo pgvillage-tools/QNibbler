@@ -1,0 +1,242 @@
+[
+  {
+    "name": "Overview",
+    "children": [
+      {
+        "name": "Server version and uptime",
+        "description": "PostgreSQL version, start time and uptime of the server.",
+        "sql": "select version() as version,\n       pg_postmaster_start_time() as started,\n       date_trunc('second', now() - pg_postmaster_start_time())::text as uptime"
+      },
+      {
+        "name": "Databases by size",
+        "description": "All databases that accept connections, largest first.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select datname as database,\n       round(pg_database_size(datname) / 1024.0 / 1024, 1) as size_mb,\n       pg_size_pretty(pg_database_size(datname)) as size\nfrom pg_database\nwhere datallowconn\norder by pg_database_size(datname) desc"
+      },
+      {
+        "name": "Connections per state",
+        "description": "Client sessions grouped by state (active, idle, idle in transaction, ...).",
+        "graph": "pie",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select coalesce(state, '(background)') as state, count(*) as sessions\nfrom pg_stat_activity\ngroup by 1\norder by 2 desc"
+      },
+      {
+        "name": "Connections per database",
+        "description": "Sessions per database compared with max_connections.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select coalesce(datname, '(none)') as database, count(*) as sessions,\n       current_setting('max_connections')::int as max_connections\nfrom pg_stat_activity\ngroup by 1\norder by 2 desc"
+      },
+      {
+        "name": "Settings changed from default",
+        "description": "Every setting that does not have its built-in default value, and where it was set.",
+        "sql": "select name, setting, unit, source, sourcefile, sourceline\nfrom pg_settings\nwhere source not in ('default', 'override')\norder by name"
+      },
+      {
+        "name": "Extensions installed",
+        "sql": "select e.extname as extension, e.extversion as version, n.nspname as schema,\n       a.default_version as newest_available\nfrom pg_extension e\njoin pg_namespace n on n.oid = e.extnamespace\nleft join pg_available_extensions a on a.name = e.extname\norder by 1"
+      }
+    ]
+  },
+  {
+    "name": "Activity",
+    "children": [
+      {
+        "name": "Active queries",
+        "description": "What is running right now (not this session).",
+        "sql": "select pid, usename as user, datname as database, application_name, client_addr,\n       state, wait_event_type, wait_event,\n       date_trunc('second', now() - query_start)::text as running_for,\n       left(query, 200) as query\nfrom pg_stat_activity\nwhere state <> 'idle' and pid <> pg_backend_pid()\norder by query_start nulls last"
+      },
+      {
+        "name": "Long running queries (> 1 minute)",
+        "sql": "select pid, usename as user, datname as database,\n       date_trunc('second', now() - query_start)::text as running_for,\n       state, left(query, 200) as query\nfrom pg_stat_activity\nwhere state <> 'idle' and now() - query_start > interval '1 minute'\n  and pid <> pg_backend_pid()\norder by query_start"
+      },
+      {
+        "name": "Idle in transaction",
+        "description": "Sessions holding a transaction open without doing anything. They block vacuum and can hold locks.",
+        "sql": "select pid, usename as user, datname as database, application_name,\n       date_trunc('second', now() - xact_start)::text as transaction_age,\n       date_trunc('second', now() - state_change)::text as idle_for,\n       left(query, 200) as last_query\nfrom pg_stat_activity\nwhere state like 'idle in transaction%'\norder by xact_start"
+      },
+      {
+        "name": "Blocked sessions",
+        "description": "Sessions waiting for a lock, and who is blocking them.",
+        "sql": "select a.pid as blocked_pid, a.usename as blocked_user,\n       pg_blocking_pids(a.pid)::text as blocked_by,\n       date_trunc('second', now() - a.query_start)::text as waiting_for,\n       left(a.query, 150) as blocked_query\nfrom pg_stat_activity a\nwhere cardinality(pg_blocking_pids(a.pid)) > 0\norder by a.query_start"
+      },
+      {
+        "name": "Locks per mode",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select mode, count(*) as locks, count(*) filter (where not granted) as waiting\nfrom pg_locks\ngroup by mode\norder by 2 desc"
+      }
+    ]
+  },
+  {
+    "name": "Storage",
+    "children": [
+      {
+        "name": "Largest tables",
+        "description": "Top 25 tables by total size (table + indexes + TOAST).",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select schemaname || '.' || relname as table_name,\n       round(pg_total_relation_size(relid) / 1024.0 / 1024, 1) as total_mb,\n       pg_size_pretty(pg_relation_size(relid)) as table_size,\n       pg_size_pretty(pg_indexes_size(relid)) as index_size,\n       n_live_tup as live_rows\nfrom pg_stat_user_tables\norder by pg_total_relation_size(relid) desc\nlimit 25"
+      },
+      {
+        "name": "Tables and their indexes",
+        "description": "Click a table to see its indexes, their size, use and definition (detail query).",
+        "sql": "select schemaname, relname as table_name,\n       pg_size_pretty(pg_total_relation_size(relid)) as total_size,\n       pg_size_pretty(pg_indexes_size(relid)) as index_size, n_live_tup as live_rows\nfrom pg_stat_user_tables\norder by pg_total_relation_size(relid) desc\nlimit 100",
+        "detail": {
+          "name": "Indexes of {schemaname}.{table_name}",
+          "sql": "select s.indexrelname as index_name,\n       pg_size_pretty(pg_relation_size(s.indexrelid)) as size,\n       s.idx_scan as scans, pg_get_indexdef(s.indexrelid) as definition\nfrom pg_stat_user_indexes s\nwhere s.schemaname = {schemaname} and s.relname = {table_name}\norder by pg_relation_size(s.indexrelid) desc"
+        }
+      },
+      {
+        "name": "Largest indexes",
+        "sql": "select schemaname || '.' || indexrelname as index_name, relname as table_name,\n       round(pg_relation_size(indexrelid) / 1024.0 / 1024, 1) as size_mb, idx_scan as scans\nfrom pg_stat_user_indexes\norder by pg_relation_size(indexrelid) desc\nlimit 25"
+      },
+      {
+        "name": "Size per schema",
+        "graph": "pie",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select n.nspname as schema,\n       round(sum(pg_total_relation_size(c.oid)) / 1024.0 / 1024, 1) as total_mb,\n       count(*) filter (where c.relkind in ('r', 'p')) as tables\nfrom pg_class c\njoin pg_namespace n on n.oid = c.relnamespace\nwhere c.relkind in ('r', 'p', 'm')\n  and n.nspname not in ('pg_catalog', 'information_schema')\n  and n.nspname not like 'pg_toast%'\ngroup by 1\norder by 2 desc"
+      },
+      {
+        "name": "Tablespaces",
+        "sql": "select spcname as tablespace, pg_get_userbyid(spcowner) as owner,\n       coalesce(nullif(pg_tablespace_location(oid), ''), '(data directory)') as location,\n       case when has_tablespace_privilege(oid, 'CREATE') or pg_has_role('pg_read_all_stats', 'member') then pg_size_pretty(pg_tablespace_size(oid)) else '(no privilege)' end as size\nfrom pg_tablespace\norder by 1"
+      }
+    ]
+  },
+  {
+    "name": "Performance",
+    "children": [
+      {
+        "name": "Cache hit ratio per database",
+        "description": "Share of block reads served from shared buffers. Below about 99% on an OLTP database, look at shared_buffers.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select datname as database,\n       round(blks_hit::numeric / nullif(blks_hit + blks_read, 0) * 100, 2) as cache_hit_pct,\n       blks_read, blks_hit\nfrom pg_stat_database\nwhere datname is not null and datname not in ('template0', 'template1')\norder by 2 nulls last"
+      },
+      {
+        "name": "Tables with most sequential scans",
+        "description": "Large tables read by full scans; candidates for an index.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select schemaname || '.' || relname as table_name, seq_scan, seq_tup_read,\n       coalesce(idx_scan, 0) as idx_scan, n_live_tup as live_rows\nfrom pg_stat_user_tables\nwhere n_live_tup > 10000\norder by seq_scan desc\nlimit 20"
+      },
+      {
+        "name": "Unused indexes",
+        "description": "Indexes never used since the statistics were reset (unique indexes left out). They cost space and slow down writes.",
+        "sql": "select s.schemaname || '.' || s.indexrelname as index_name, s.relname as table_name,\n       pg_size_pretty(pg_relation_size(s.indexrelid)) as size, s.idx_scan as scans\nfrom pg_stat_user_indexes s\njoin pg_index i on i.indexrelid = s.indexrelid\nwhere s.idx_scan = 0 and not i.indisunique and not i.indisprimary\norder by pg_relation_size(s.indexrelid) desc"
+      },
+      {
+        "name": "Duplicate indexes",
+        "description": "Indexes with exactly the same definition on the same table.",
+        "sql": "select indrelid::regclass::text as table_name,\n       array_agg(indexrelid::regclass::text)::text as indexes,\n       pg_size_pretty(sum(pg_relation_size(indexrelid))::bigint) as total_size\nfrom pg_index\ngroup by indrelid, indkey::text, indclass::text, coalesce(indexprs::text, ''), coalesce(indpred::text, '')\nhaving count(*) > 1"
+      },
+      {
+        "name": "Top statements (pg_stat_statements)",
+        "description": "Needs the pg_stat_statements extension (PostgreSQL 13 or later column names).",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select left(regexp_replace(query, '\\s+', ' ', 'g'), 60) as statement,\n       round(total_exec_time::numeric / 1000, 1) as total_seconds,\n       calls, round(mean_exec_time::numeric, 2) as mean_ms, rows\nfrom pg_stat_statements\norder by total_exec_time desc\nlimit 20"
+      }
+    ]
+  },
+  {
+    "name": "Maintenance",
+    "children": [
+      {
+        "name": "Dead rows per table",
+        "description": "Tables with the most dead rows; a high percentage means vacuum is not keeping up.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select schemaname || '.' || relname as table_name, n_dead_tup as dead_rows, n_live_tup as live_rows,\n       round(100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0), 1) as dead_pct,\n       last_autovacuum, last_vacuum\nfrom pg_stat_user_tables\nwhere n_dead_tup > 0\norder by n_dead_tup desc\nlimit 25"
+      },
+      {
+        "name": "Vacuum and analyze history",
+        "sql": "select schemaname || '.' || relname as table_name,\n       last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,\n       vacuum_count + autovacuum_count as vacuums, analyze_count + autoanalyze_count as analyzes\nfrom pg_stat_user_tables\norder by greatest(last_vacuum, last_autovacuum) nulls first"
+      },
+      {
+        "name": "Transaction ID wraparound",
+        "description": "How far each database is towards transaction ID wraparound. Autovacuum normally keeps this well below 50%.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 2,
+        "sql": "select datname as database, age(datfrozenxid) as xid_age,\n       round(100.0 * age(datfrozenxid) / 2147483648, 1) as pct_to_wraparound\nfrom pg_database\norder by 2 desc"
+      },
+      {
+        "name": "Autovacuum per day",
+        "graph": "line",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select to_char(last_autovacuum, 'YYYY-MM-DD') as day, count(*) as tables\nfrom pg_stat_user_tables\nwhere last_autovacuum is not null\ngroup by 1\norder by 1"
+      }
+    ]
+  },
+  {
+    "name": "Replication",
+    "children": [
+      {
+        "name": "Standby servers",
+        "sql": "select application_name, client_addr, state, sync_state,\n       write_lag::text, flush_lag::text, replay_lag::text\nfrom pg_stat_replication\norder by 1"
+      },
+      {
+        "name": "Replication slots",
+        "description": "An inactive slot keeps WAL on disk until it is used or dropped.",
+        "sql": "select slot_name, slot_type, database, active,\n       pg_size_pretty(pg_wal_lsn_diff(case when pg_is_in_recovery() then pg_last_wal_receive_lsn() else pg_current_wal_lsn() end, restart_lsn)) as retained_wal\nfrom pg_replication_slots\norder by 1"
+      },
+      {
+        "name": "WAL archiver",
+        "sql": "select archived_count, last_archived_wal, last_archived_time,\n       failed_count, last_failed_wal, last_failed_time\nfrom pg_stat_archiver"
+      }
+    ]
+  },
+  {
+    "name": "Security",
+    "children": [
+      {
+        "name": "Roles",
+        "sql": "select rolname as role, rolsuper as superuser, rolcreaterole as create_role,\n       rolcreatedb as create_db, rolcanlogin as can_login, rolreplication as replication,\n       rolconnlimit as conn_limit, rolvaliduntil as valid_until\nfrom pg_roles\nwhere rolname !~ '^pg_'\norder by rolsuper desc, rolname"
+      },
+      {
+        "name": "Roles and their tables",
+        "description": "Click a role to see the tables it owns (detail query).",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select r.rolname as role, count(c.oid) as tables\nfrom pg_roles r\nleft join (pg_class c join pg_namespace n on n.oid = c.relnamespace\n           and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%')\n       on c.relowner = r.oid and c.relkind in ('r', 'p')\nwhere r.rolname !~ '^pg_'\ngroup by r.rolname\norder by 2 desc, 1",
+        "detail": {
+          "name": "Tables owned by {role}",
+          "sql": "select n.nspname as schema, c.relname as table_name,\n       pg_size_pretty(pg_total_relation_size(c.oid)) as size\nfrom pg_class c\njoin pg_namespace n on n.oid = c.relnamespace\nwhere c.relowner = (select oid from pg_roles where rolname = {role})\n  and c.relkind in ('r', 'p')\n  and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%'\norder by pg_total_relation_size(c.oid) desc"
+        }
+      },
+      {
+        "name": "SSL usage of connections",
+        "graph": "pie",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select case when s.ssl then 'SSL ' || s.version else 'no SSL' end as connection_type, count(*) as sessions\nfrom pg_stat_ssl s\njoin pg_stat_activity a using (pid)\nwhere a.backend_type = 'client backend'\ngroup by 1\norder by 2 desc"
+      },
+      {
+        "name": "pg_hba.conf rules",
+        "description": "Needs superuser (or pg_read_server_files on newer versions).",
+        "sql": "select line_number, type, database::text, user_name::text, address, netmask, auth_method, error\nfrom pg_hba_file_rules\norder by line_number"
+      },
+      {
+        "name": "Objects owned per role",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select pg_get_userbyid(c.relowner) as owner, count(*) as objects\nfrom pg_class c\njoin pg_namespace n on n.oid = c.relnamespace\nwhere n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%'\ngroup by 1\norder by 2 desc"
+      }
+    ]
+  }
+]
