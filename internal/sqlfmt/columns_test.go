@@ -27,3 +27,17 @@ func TestSelectColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestHasParams(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"select * from t where id = $1":    true,
+		"select '$1' from t -- $2":         false,
+		"select $$ $1 $$, {col} from t":    false,
+		"update t set a = $2 where b = $1": true,
+		"select price from t where p > 1":  false,
+	} {
+		if got := HasParams(sql); got != want {
+			t.Errorf("%q: %v", sql, got)
+		}
+	}
+}

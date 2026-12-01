@@ -30,6 +30,25 @@ var Palette = []color.NRGBA{
 // Color i of the palette (wraps around).
 func Color(i int) color.NRGBA { return Palette[i%len(Palette)] }
 
+// ColorNames are the names of the palette colours, in its order; a query
+// stores the name of its chart colour ("green"), so the file stays readable and
+// right if the palette is ever reordered.
+var ColorNames = []string{"blue", "orange", "green", "red", "purple", "teal", "ochre", "pink", "slate", "brown"}
+
+// ColorIndex gives the palette index of a colour name (0, blue, when unknown or empty).
+func ColorIndex(name string) int {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for i, n := range ColorNames {
+		if n == name {
+			return i
+		}
+	}
+	return 0
+}
+
+// ColorByName gives the palette colour of a name (blue when unknown or empty).
+func ColorByName(name string) color.NRGBA { return Palette[ColorIndex(name)] }
+
 // Hex gives "#rrggbb".
 func Hex(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 

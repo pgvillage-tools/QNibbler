@@ -1,6 +1,7 @@
 package querylib
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -84,5 +85,40 @@ func TestFind(t *testing.T) {
 	}
 	if l.Find("Activity / nope") != nil || l.Find("") != nil {
 		t.Error("unknown paths must give nil")
+	}
+}
+
+func TestLocate(t *testing.T) {
+	l := Starter()
+	if n := l.Locate("Somewhere else / idle IN transaction"); n == nil || n.Name != "Idle in transaction" {
+		t.Errorf("by name: %v", n)
+	}
+	if l.Locate("Activity") != nil {
+		t.Error("a folder is not a query")
+	}
+	if l.Locate("Nowhere / nothing") != nil {
+		t.Error("unknown name must give nil")
+	}
+}
+
+func TestHeatmapRoundTrip(t *testing.T) {
+	n := &Node{Name: "h", SQL: "select 1", GraphType: "heatmap", LabCol: 0, ColCol: 1, ValCol: 2, Color: "green"}
+	b, err := n.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Node
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Graph() != "heatmap" || back.ColCol != 1 || back.ValCol != 2 || back.Color != "green" {
+		t.Errorf("heatmap lost in the file: %s", b)
+	}
+	if !strings.Contains(string(b), `"colcol":1`) {
+		t.Errorf("colcol not written: %s", b)
+	}
+	l := Starter()
+	if h := l.Find("QNibbler demo / Random week as a heatmap"); h == nil || h.Graph() != "heatmap" || h.ColCol != 1 {
+		t.Error("built-in heatmap query")
 	}
 }

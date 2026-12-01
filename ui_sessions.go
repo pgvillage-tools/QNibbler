@@ -8,10 +8,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 
 	"QNibbler/internal/resultset"
 )
@@ -63,48 +60,12 @@ func (s *sessionPick) describe() string {
 	return b.String()
 }
 
-func (u *appUI) newSessionTools() fyne.CanvasObject {
-	u.cancelSessBtn = widget.NewButtonWithIcon("Cancel query", theme.MediaPauseIcon(), func() { u.signalSession(false) })
-	u.killSessBtn = widget.NewButtonWithIcon("Terminate session", theme.CancelIcon(), func() { u.signalSession(true) })
-	u.killSessBtn.Importance = widget.DangerImportance
-	u.sessTools = container.NewHBox(u.cancelSessBtn, u.killSessBtn)
-	u.sessTools.Hide()
-	return u.sessTools
-}
-
-// updateSessionTools shows the buttons for a result with a pid column.
+// updateSessionTools forgets the picked session after a new result (keepPick:
+// a refresh of the same query keeps it). The session actions themselves are in
+// the right-click menu of the grid.
 func (u *appUI) updateSessionTools(keepPick bool) {
-	if u.sessTools == nil {
-		return
-	}
-	if pidColumn(u.master.res) < 0 {
+	if pidColumn(u.master.res) < 0 || !keepPick {
 		u.picked = nil
-		u.sessTools.Hide()
-		return
-	}
-	if !keepPick {
-		u.picked = nil
-	}
-	u.sessTools.Show()
-	u.refreshSessionButtons()
-}
-
-func (u *appUI) refreshSessionButtons() {
-	if u.picked == nil {
-		u.cancelSessBtn.SetText("Cancel query")
-		u.killSessBtn.SetText("Terminate session")
-		u.cancelSessBtn.Disable()
-		u.killSessBtn.Disable()
-		return
-	}
-	u.cancelSessBtn.SetText(fmt.Sprintf("Cancel query (pid %d)", u.picked.pid))
-	u.killSessBtn.SetText(fmt.Sprintf("Terminate session (pid %d)", u.picked.pid))
-	if u.busy || !u.connected() {
-		u.cancelSessBtn.Disable()
-		u.killSessBtn.Disable()
-	} else {
-		u.cancelSessBtn.Enable()
-		u.killSessBtn.Enable()
 	}
 }
 
@@ -118,7 +79,6 @@ func (u *appUI) pickSession(i int) {
 	pid, err := strconv.Atoi(strings.TrimSpace(res.Cell(i, col)))
 	if err != nil || pid <= 0 || res.IsNull(i, col) {
 		u.picked = nil
-		u.refreshSessionButtons()
 		return
 	}
 	get := func(names ...string) string {
@@ -140,17 +100,21 @@ func (u *appUI) pickSession(i int) {
 		runningSince: get("running_for", "waiting_for", "idle_for", "transaction_age"),
 		query:        get("query", "last_query", "blocked_query"),
 	}
-	u.refreshSessionButtons()
 }
 
 // signalSession cancels the query of, or terminates, the picked session.
 func (u *appUI) signalSession(terminate bool) {
-	s := u.picked
+	u.signalPick(u.picked, terminate, u.w, nil)
+}
+
+// signalPick cancels the query of, or terminates, session s after a
+// confirmation shown in win; after (if not nil) runs when it was done.
+func (u *appUI) signalPick(s *sessionPick, terminate bool, win fyne.Window, after func()) {
 	if s == nil {
 		return
 	}
 	if !u.connected() {
-		dialog.ShowError(errNoSession, u.w)
+		dialog.ShowError(errNoSession, win)
 		return
 	}
 	if u.busy {
@@ -169,15 +133,15 @@ func (u *appUI) signalSession(terminate bool) {
 	}
 	d := dialog.NewConfirm(title, action+"\n\n"+s.describe()+"\n\n"+effect, func(ok bool) {
 		if ok {
-			u.runSignal(s, fn, terminate)
+			u.runSignal(s, fn, terminate, win, after)
 		}
-	}, u.w)
+	}, win)
 	d.SetConfirmText(title)
 	d.SetDismissText("Keep it")
 	d.Show()
 }
 
-func (u *appUI) runSignal(s *sessionPick, fn string, terminate bool) {
+func (u *appUI) runSignal(s *sessionPick, fn string, terminate bool, win fyne.Window, after func()) {
 	// the pid is a number put in by strconv: no text from the result reaches the SQL
 	sql := fmt.Sprintf("select case when %d = pg_backend_pid() then null else %s(%d) end as done",
 		s.pid, fn, s.pid)
@@ -189,7 +153,7 @@ func (u *appUI) runSignal(s *sessionPick, fn string, terminate bool) {
 			u.setBusy(false, "")
 			u.addHistory(sql, res, err)
 			if err != nil {
-				dialog.ShowError(fmt.Errorf("pid %d: %v", s.pid, err), u.w)
+				dialog.ShowError(fmt.Errorf("pid %d: %v", s.pid, err), win)
 				return
 			}
 			what := "Cancel request sent to pid %d"
@@ -198,15 +162,17 @@ func (u *appUI) runSignal(s *sessionPick, fn string, terminate bool) {
 			}
 			switch {
 			case len(res.Rows) == 1 && res.IsNull(0, 0):
-				dialog.ShowInformation("Not done", fmt.Sprintf("pid %d is QNibbler's own session: it is not stopped.", s.pid), u.w)
+				dialog.ShowInformation("Not done", fmt.Sprintf("pid %d is QNibbler's own session: it is not stopped.", s.pid), win)
 				return
 			case len(res.Rows) == 1 && res.Cell(0, 0) == "true":
 				u.setStatus(fmt.Sprintf(what, s.pid))
 			default:
-				dialog.ShowInformation("Not done", fmt.Sprintf("pid %d was not signalled: the session no longer exists.", s.pid), u.w)
+				dialog.ShowInformation("Not done", fmt.Sprintf("pid %d was not signalled: the session no longer exists.", s.pid), win)
 			}
 			u.picked = nil
-			u.refreshSessionButtons()
+			if after != nil {
+				after()
+			}
 			if u.refreshEvery == 0 { // show the new state once
 				time.AfterFunc(700*time.Millisecond, func() { fyne.Do(func() { u.refreshNow(0) }) })
 			}

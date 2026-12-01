@@ -8,28 +8,44 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
+	"QNibbler/internal/chart"
 	"QNibbler/internal/resultset"
 	"QNibbler/internal/sqlfmt"
 	"QNibbler/internal/sqlguard"
 )
 
-// chartCols is the Chart row of the edit dialog: the chart type and the two
-// column dropdowns. With chart "none" the dropdowns are empty and disabled;
-// choosing a chart fills them (labels: first column, values: first numeric
-// column). The column names follow the SQL (see describeColumns).
+// chartCols is the Chart row of the edit dialog: the chart type and the
+// column dropdowns (labels and values; for a heatmap rows, columns and values).
+// With chart "none" the dropdowns are empty and disabled; choosing a chart
+// fills them (labels: first column, values: first numeric column). The column
+// names follow the SQL (see describeColumns).
 type chartCols struct {
-	graph, lab, val *widget.Select
-	names           []string // nil: not known
-	kinds           []resultset.Kind
+	graph, lab, col, val *widget.Select
+	color                *widget.Select    // bar, line, heatmap: the palette colour
+	swatch               *canvas.Rectangle // the chosen colour
+	labTxt, colTxt       *widget.Label     // "labels from"/"rows from", "columns from"
+	names                []string          // nil: not known
+	kinds                []resultset.Kind
 }
 
-func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, valCol int) *chartCols {
+func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, colCol, valCol int, colorName string) *chartCols {
 	c := &chartCols{names: names, kinds: kinds}
+	c.swatch = newSwatch()
+	c.color = widget.NewSelect(colorChoices(), func(s string) {
+		c.swatch.FillColor = chart.ColorByName(s)
+		c.swatch.Refresh()
+	})
+	c.color.SetSelected(colorChoice(colorName))
 	c.lab = widget.NewSelect(columnOptions(names, labCol), nil)
+	c.col = widget.NewSelect(columnOptions(names, colCol), nil)
 	c.val = widget.NewSelect(columnOptions(names, valCol), nil)
-	c.graph = widget.NewSelect([]string{"none", "bar", "line", "pie"}, nil)
+	c.labTxt = widget.NewLabel("labels from")
+	c.colTxt = widget.NewLabel("columns from")
+	c.graph = widget.NewSelect([]string{"none", "bar", "line", "pie", "heatmap"}, nil)
 	if graph == "" {
 		graph = "none"
 	}
@@ -39,30 +55,89 @@ func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, 
 	} else {
 		c.lab.SetSelectedIndex(max(labCol, 0))
 		c.val.SetSelectedIndex(max(valCol, 0))
+		if graph == "heatmap" {
+			c.col.SetSelectedIndex(max(colCol, 0))
+		}
 	}
+	c.showCol(graph)
 	c.graph.OnChanged = c.onGraph
 	return c
 }
 
+// row is the Chart row of the form.
+func (c *chartCols) row() fyne.CanvasObject {
+	return container.NewHBox(c.graph, c.labTxt, c.lab, c.colTxt, c.col, widget.NewLabel("values from"), c.val,
+		container.NewCenter(c.swatch), c.color)
+}
+
+// showCol shows the columns choice for a heatmap only.
+func (c *chartCols) showCol(graph string) {
+	if graph == "bar" || graph == "line" || graph == "heatmap" {
+		c.color.Show()
+		c.swatch.Show()
+	} else {
+		c.color.Hide()
+		c.swatch.Hide()
+	}
+	if graph == "heatmap" {
+		c.labTxt.SetText("rows from")
+		c.colTxt.Show()
+		c.col.Show()
+	} else {
+		c.labTxt.SetText("labels from")
+		c.colTxt.Hide()
+		c.col.Hide()
+	}
+}
+
 func (c *chartCols) off() {
 	c.lab.ClearSelected()
+	c.col.ClearSelected()
 	c.val.ClearSelected()
 	c.lab.Disable()
+	c.col.Disable()
 	c.val.Disable()
 }
 
 func (c *chartCols) onGraph(sel string) {
+	c.showCol(sel)
 	if sel == "none" || sel == "" {
 		c.off()
 		return
 	}
 	c.lab.Enable()
+	c.col.Enable()
 	c.val.Enable()
+	if sel == "heatmap" {
+		if c.col.SelectedIndex() < 0 {
+			l, col, v := c.heatDefaults()
+			c.lab.SetSelectedIndex(l)
+			c.col.SetSelectedIndex(col)
+			c.val.SetSelectedIndex(v)
+		}
+		return
+	}
 	if c.lab.SelectedIndex() < 0 || c.val.SelectedIndex() < 0 {
 		l, v := c.defaults()
 		c.lab.SetSelectedIndex(l)
 		c.val.SetSelectedIndex(v)
 	}
+}
+
+// heatDefaults: rows from the first column, columns from the second, values
+// from the first numeric column after those (the last column otherwise).
+func (c *chartCols) heatDefaults() (rows, cols, value int) {
+	if c.names == nil {
+		return 0, 1, 2
+	}
+	num := make([]bool, len(c.names))
+	for i, k := range c.kinds {
+		if i < len(num) {
+			num[i] = k == resultset.KindNumber
+		}
+	}
+	r, co, v := heatDefaults(num)
+	return r, co, max(v, 0)
 }
 
 // defaults: labels from the first column, values from the first numeric
@@ -82,15 +157,26 @@ func (c *chartCols) defaults() (label, value int) {
 	return 0, 0
 }
 
-// chosen: the selected columns (0 when none).
-func (c *chartCols) chosen() (label, value int) {
-	return max(c.lab.SelectedIndex(), 0), max(c.val.SelectedIndex(), 0)
+// chosenColor: the colour name to store ("" for blue or a pie).
+func (c *chartCols) chosenColor() string {
+	if c.graph.Selected == "pie" {
+		return ""
+	}
+	return colorToStore(c.color.Selected)
+}
+
+// chosen: the selected columns (0 when none); col is 0 unless it is a heatmap.
+func (c *chartCols) chosen() (label, col, value int) {
+	if c.graph.Selected == "heatmap" {
+		col = max(c.col.SelectedIndex(), 0)
+	}
+	return max(c.lab.SelectedIndex(), 0), col, max(c.val.SelectedIndex(), 0)
 }
 
 // setColumns updates the dropdowns for new column names, keeping the choice.
 func (c *chartCols) setColumns(names []string, kinds []resultset.Kind) {
 	c.names, c.kinds = names, kinds
-	for _, s := range []*widget.Select{c.lab, c.val} {
+	for _, s := range []*widget.Select{c.lab, c.col, c.val} {
 		idx := s.SelectedIndex()
 		s.Options = columnOptions(names, idx)
 		if idx >= 0 {

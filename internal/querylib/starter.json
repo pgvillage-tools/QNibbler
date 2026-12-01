@@ -146,6 +146,24 @@
         "labelcol": 0,
         "valcol": 1,
         "sql": "select left(regexp_replace(query, '\\s+', ' ', 'g'), 60) as statement,\n       round(total_exec_time::numeric / 1000, 1) as total_seconds,\n       calls, round(mean_exec_time::numeric, 2) as mean_ms, rows\nfrom pg_stat_statements\norder by total_exec_time desc\nlimit 20"
+      },
+      {
+        "name": "Transactions per database",
+        "description": "Commits and rollbacks per database since the statistics were reset. A high rollback share often means an application retries or fails.",
+        "graph": "bar",
+        "labelcol": 0,
+        "valcol": 1,
+        "sql": "select datname as database,\n       xact_commit as commits,\n       xact_rollback as rollbacks,\n       round(100.0 * xact_rollback / nullif(xact_commit + xact_rollback, 0), 2) as rollback_pct,\n       numbackends as sessions,\n       date_trunc('second', stats_reset)::text as counted_since\nfrom pg_stat_database\nwhere datname is not null and datname not in ('template0', 'template1')\norder by xact_commit + xact_rollback desc"
+      },
+      {
+        "name": "Most active tables",
+        "description": "Rows inserted, updated and deleted per table since the statistics were reset, and rows read. Few HOT updates on a busy table can point to a low fillfactor or indexes on updated columns.",
+        "sql": "select schemaname || '.' || relname as table_name,\n       n_tup_ins as inserted,\n       n_tup_upd as updated,\n       n_tup_del as deleted,\n       n_tup_hot_upd as hot_updated,\n       seq_tup_read + coalesce(idx_tup_fetch, 0) as rows_read\nfrom pg_stat_user_tables\norder by n_tup_ins + n_tup_upd + n_tup_del desc\nlimit 25"
+      },
+      {
+        "name": "Temp files and deadlocks per database",
+        "description": "Temporary files (sorts and hashes that did not fit in work_mem) and deadlocks per database, with the current work_mem and deadlock_timeout.",
+        "sql": "select datname as database,\n       temp_files,\n       pg_size_pretty(temp_bytes) as temp_size,\n       deadlocks,\n       current_setting('work_mem') as work_mem,\n       current_setting('deadlock_timeout') as deadlock_timeout\nfrom pg_stat_database\nwhere datname is not null and datname not in ('template0', 'template1')\norder by temp_bytes desc, deadlocks desc"
       }
     ]
   },
@@ -236,6 +254,29 @@
         "labelcol": 0,
         "valcol": 1,
         "sql": "select pg_get_userbyid(c.relowner) as owner, count(*) as objects\nfrom pg_class c\njoin pg_namespace n on n.oid = c.relnamespace\nwhere n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%'\ngroup by 1\norder by 2 desc"
+      }
+    ]
+  },
+  {
+    "name": "QNibbler demo",
+    "children": [
+      {
+        "name": "Random week, one column per day",
+        "description": "Demo: 12 rows with a random number from 1 to 9 for every day of the week, one column per day (the wide form). As a heatmap it uses the Mon column as columns and Tue as values; the next query shows the whole week.",
+        "graph": "heatmap",
+        "labelcol": 0,
+        "colcol": 1,
+        "valcol": 2,
+        "sql": "SELECT  *\n,trunc(random() * 9 + 1) as \"Mon\"\n,trunc(random() * 9 + 1) as \"Tue\"\n,trunc(random() * 9 + 1) as \"Wed\"\n,trunc(random() * 9 + 1) as \"Thu\"\n,trunc(random() * 9 + 1) as \"Fri\"\n,trunc(random() * 9 + 1) as \"Sat\"\n,trunc(random() * 9 + 1) as \"Sun\"\nFROM    generate_series(1, 12) id"
+      },
+      {
+        "name": "Random week as a heatmap",
+        "description": "Demo: the same random week in three columns (id, day, value), the form a heatmap needs: 12 rows × 7 days. Run it again for new numbers.",
+        "graph": "heatmap",
+        "labelcol": 0,
+        "colcol": 1,
+        "valcol": 2,
+        "sql": "SELECT  id\n,       d.day\n,       trunc(random() * 9 + 1) AS value\nFROM    generate_series(1, 12) id\nCROSS JOIN (VALUES (1, 'Mon'), (2, 'Tue'), (3, 'Wed'), (4, 'Thu'),\n                   (5, 'Fri'), (6, 'Sat'), (7, 'Sun')) AS d(n, day)\nORDER BY id, d.n"
       }
     ]
   }

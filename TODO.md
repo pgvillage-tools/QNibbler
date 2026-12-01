@@ -4,17 +4,11 @@ Ideas agreed for later. Done items move to CHANGELOG.md.
 
 ## To do
 
-- (nothing at the moment)
-
-## To discuss (ideas of 2026-11-24, not decided yet)
-
-- **Who blocks whom**: the blocking chains as a tree (101 blocks 205, which blocks 310
-  and 312), root cause on top, right-click to cancel/terminate it. *(medium)*
-- **Server pulse**: a small live panel with sparklines (connections, transactions per
-  second, cache hit %, waiting locks, replication lag), kept in memory only while it is
-  open. *(medium)*
-- **Storage treemap**: a chart type with tables as blocks sized by disk space, grouped
-  by schema, coloured by bloat or dead rows. *(small–medium)*
+- **Storage treemap, later**: colour by index share (how much of a table's size is
+  indexes) as a second choice next to dead rows. *(small)*
+- **Heatmap, wide form**: a result with one column per value (e.g. Mon … Sun) as a
+  heatmap without rewriting the query: the label column as rows, every numeric column
+  as a heatmap column. *(small)*
 
 ## Long term
 

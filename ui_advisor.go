@@ -150,7 +150,7 @@ func (u *appUI) showAdvice(rep *report.Report, total int) {
 			adv.Wrapping = fyne.TextWrapWord
 			rows.Add(adv)
 		}
-		target := u.lib.Find(f.Check.See)
+		target := u.lib.Locate(f.Check.See)
 		label := "Look at it"
 		if target != nil {
 			label = "Open: " + target.Name
@@ -195,6 +195,12 @@ func (u *appUI) lookAt(f report.CheckResult, target *querylib.Node) {
 		u.reveal(target)
 		u.openQuery(target)
 		return
+	}
+	if f.Check.See != "" {
+		if n := querylib.Starter().Locate(f.Check.See); n != nil {
+			u.lookAtPath(f.Check.See)
+			return
+		}
 	}
 	u.current = nil
 	u.tree.UnselectAll()

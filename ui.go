@@ -33,6 +33,7 @@ type appUI struct {
 	cfgPath string
 	data    datadir.Info // the shared data folder (queries.json, report-checks.json)
 	lib     *querylib.Library
+	builtin *querylib.Library // the starter library of this version: the read-only Built-in branch
 
 	sess      *pg.Session
 	current   *querylib.Node // query opened from the tree
@@ -51,9 +52,7 @@ type appUI struct {
 	explainShown bool // the grid shows an Explain plan: auto-refresh pauses
 	refreshSel   *widget.Select
 
-	picked                     *sessionPick // session of the clicked row (pid column)
-	sessTools                  *fyne.Container
-	cancelSessBtn, killSessBtn *widget.Button
+	picked *sessionPick // session of the clicked row (pid column)
 
 	conns       *connlist.List // saved connections (connections.json)
 	connProfile *connlist.Conn // the saved connection of the session, nil if none
@@ -62,6 +61,9 @@ type appUI struct {
 	baseTitle   string
 	busy        bool
 	stopReport  context.CancelFunc
+	pulse       *pulseWindow   // the Server pulse window, nil when closed
+	locks       *lockWindow    // the Lock tree window, nil when closed
+	storage     *storageWindow // the Storage treemap window, nil when closed
 	history     []historyItem
 	suppress    bool // true while code (not the user) changes widgets
 
@@ -83,6 +85,12 @@ type appUI struct {
 
 	chart                             *chartView
 	chartType, chartLabel, chartValue *widget.Select
+	chartCol                          *widget.Select // heatmap: the column of the heatmap columns
+	chartLabelTxt, chartColTxt        *widget.Label  // "Labels"/"Rows", "Columns"
+	chartColor                        *widget.Select // bar, line, heatmap: the palette colour
+	chartColorTxt                     *widget.Label
+	chartSwatch                       *canvas.Rectangle
+	chartBase                         string // the chart message, back after hovering a heatmap
 	chartMsg                          *widget.Label
 
 	historyList *widget.List
@@ -97,7 +105,7 @@ type appUI struct {
 	autoRun   *widget.Check
 	goToData  *widget.Check
 
-	connBtn, runBtn, explainBtn, stopBtn, reportBtn, advisorBtn *widget.Button
+	connBtn, runBtn, explainBtn, stopBtn, reportBtn, advisorBtn, pulseBtn, locksBtn, storageBtn *widget.Button
 }
 
 type historyItem struct {
@@ -114,6 +122,7 @@ func (u *appUI) build() fyne.CanvasObject {
 	u.loadSettings()
 	u.initDataDir()
 	u.loadConns()
+	u.builtin = querylib.Starter()
 	u.baseTitle = u.w.Title()
 
 	// --- toolbar
@@ -124,6 +133,9 @@ func (u *appUI) build() fyne.CanvasObject {
 	u.stopBtn = widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), u.stop)
 	u.reportBtn = widget.NewButtonWithIcon("Health report…", theme.DocumentIcon(), u.showReportDialog)
 	u.advisorBtn = widget.NewButtonWithIcon("Advisor", theme.VisibilityIcon(), u.runAdvisor)
+	u.pulseBtn = widget.NewButtonWithIcon("Pulse", theme.MediaRecordIcon(), u.openPulse)
+	u.locksBtn = widget.NewButtonWithIcon("Locks", theme.ListIcon(), u.openLockTree)
+	u.storageBtn = widget.NewButtonWithIcon("Storage", theme.StorageIcon(), u.openStorage)
 	u.autoRun = widget.NewCheck("Run on click", func(on bool) {
 		if u.suppress {
 			return
@@ -146,27 +158,21 @@ func (u *appUI) build() fyne.CanvasObject {
 	u.suppress = false
 	u.refreshSel = u.newRefreshSelect()
 	toolbar := container.NewHBox(u.connBtn, widget.NewSeparator(), u.runBtn, u.explainBtn, u.stopBtn, u.refreshSel,
-		widget.NewSeparator(), u.advisorBtn, u.reportBtn, layout.NewSpacer(), u.autoRun, u.goToData, u.readOnly)
+		widget.NewSeparator(), u.pulseBtn, u.locksBtn, u.storageBtn, u.advisorBtn, u.reportBtn, layout.NewSpacer(), u.autoRun, u.goToData, u.readOnly)
 
 	// --- left: query tree
 	u.treeInfo = widget.NewLabel("")
 	u.treeInfo.Truncation = fyne.TextTruncateEllipsis
 	u.tree = widget.NewTree(
-		func(id widget.TreeNodeID) []widget.TreeNodeID { return u.lib.ChildIDs(id) },
-		func(id widget.TreeNodeID) bool { return u.lib.IsBranch(id) },
+		func(id widget.TreeNodeID) []widget.TreeNodeID { return u.treeChildIDs(id) },
+		func(id widget.TreeNodeID) bool { return u.treeIsBranch(id) },
 		func(branch bool) fyne.CanvasObject {
 			l := widget.NewLabel("")
 			l.Truncation = fyne.TextTruncateEllipsis
 			return l
 		},
 		func(id widget.TreeNodeID, branch bool, o fyne.CanvasObject) {
-			l := o.(*widget.Label)
-			name := id
-			if n := u.lib.Get(id); n != nil {
-				name = n.Name
-			}
-			l.TextStyle = fyne.TextStyle{Bold: branch}
-			l.SetText(name)
+			u.updateTreeItem(id, branch, o.(*widget.Label))
 		},
 	)
 	u.tree.OnSelected = u.onTreeSelected
@@ -200,7 +206,7 @@ func (u *appUI) build() fyne.CanvasObject {
 		nil, nil, u.editor)
 
 	// --- tab: data grid
-	u.master = newGridView(u, false, "No data yet: select a query and run it.", u.newSessionTools())
+	u.master = newGridView(u, false, "No data yet: select a query and run it.")
 	u.master.onSorted = func() { u.drawChart() } // the chart follows the order of the grid
 	u.master.onRow = func(i int) {
 		u.pickSession(i)
@@ -212,16 +218,35 @@ func (u *appUI) build() fyne.CanvasObject {
 
 	// --- tab: chart
 	u.chart = newChartView()
-	u.chartType = widget.NewSelect([]string{"None", "Bar", "Line", "Pie"}, func(string) { u.onChartControls() })
+	u.chartType = widget.NewSelect([]string{"None", "Bar", "Line", "Pie", "Heatmap"}, func(string) { u.onChartControls() })
+	u.chartCol = widget.NewSelect(nil, func(string) { u.onChartControls() })
+	u.chartLabelTxt = widget.NewLabel("Labels")
+	u.chartColTxt = widget.NewLabel("Columns")
+	u.chartColor = widget.NewSelect(colorChoices(), func(string) { u.onChartControls() })
+	u.chartColorTxt = widget.NewLabel("Colour")
+	u.chartSwatch = newSwatch()
+	u.suppress = true
+	u.chartColor.SetSelected(colorChoices()[0])
+	u.suppress = false
+	u.chart.onHover = func(info string) {
+		if info == "" {
+			u.chartMsg.SetText(u.chartBase)
+		} else {
+			u.chartMsg.SetText(info)
+		}
+	}
 	u.chartLabel = widget.NewSelect(nil, func(string) { u.onChartControls() })
 	u.chartValue = widget.NewSelect(nil, func(string) { u.onChartControls() })
 	u.suppress = true
 	u.chartType.SetSelected("None")
 	u.suppress = false
 	u.chartMsg = widget.NewLabel("Run a query, then pick a chart type and the columns to use.")
+	u.chartBase = u.chartMsg.Text
 	u.chartMsg.Wrapping = fyne.TextWrapWord
 	controls := container.NewHBox(widget.NewLabel("Chart"), u.chartType,
-		widget.NewLabel("Labels"), u.chartLabel, widget.NewLabel("Values"), u.chartValue)
+		u.chartLabelTxt, u.chartLabel, u.chartColTxt, u.chartCol, widget.NewLabel("Values"), u.chartValue,
+		u.chartColorTxt, container.NewCenter(u.chartSwatch), u.chartColor)
+	u.showChartCols("")
 	chartTab := container.NewBorder(container.NewVBox(controls, u.chartMsg), nil, nil, nil, container.NewVScroll(u.chart))
 
 	// --- tab: history
@@ -302,6 +327,9 @@ func (u *appUI) start() {
 
 // shutdown closes the session when the window closes.
 func (u *appUI) shutdown() {
+	u.closePulse()
+	u.closeLockTree()
+	u.closeStorage()
 	if u.stopReport != nil {
 		u.stopReport()
 	}
@@ -373,11 +401,11 @@ func (u *appUI) refreshButtons() {
 	enable(u.explainBtn, c && !u.busy)
 	enable(u.reportBtn, c && !u.busy)
 	enable(u.advisorBtn, c && !u.busy)
+	enable(u.pulseBtn, c)
+	enable(u.locksBtn, c)
+	enable(u.storageBtn, c)
 	enable(u.stopBtn, u.busy)
 	enable(u.connBtn, !u.busy)
-	if u.cancelSessBtn != nil {
-		u.refreshSessionButtons()
-	}
 	if c {
 		u.connBtn.SetText("Disconnect")
 		u.connBtn.SetIcon(theme.LogoutIcon())
@@ -408,6 +436,10 @@ func (u *appUI) menu() *fyne.MainMenu {
 		fyne.NewMenu("Database",
 			fyne.NewMenuItem("Connect…", func() { u.showLogin(false) }),
 			fyne.NewMenuItem("Disconnect", u.disconnect),
+			fyne.NewMenuItemSeparator(),
+			fyne.NewMenuItem("Server pulse", u.openPulse),
+			fyne.NewMenuItem("Lock tree", u.openLockTree),
+			fyne.NewMenuItem("Storage treemap", u.openStorage),
 		),
 		fyne.NewMenu("Query",
 			runItem,
@@ -443,8 +475,19 @@ func (u *appUI) showTips() {
 		"Click a cell to see its full value at the bottom; the copy button copies it.",
 		"Go to data (top right): a new query always opens on the Data tab; running the same",
 		"query again keeps the tab you are on. Off: a query with a chart opens on the Chart tab.",
+		"Pulse (toolbar): a separate window with nine live tiles (connections, transactions,",
+		"cache hit, locks, longest query, replication, rows, WAL, temp files) over 5–30 minutes.",
+		"Locks (toolbar, or the Waiting locks tile): who blocks whom as a tree, root causes on",
+		"top in red; right-click a session for Explain, Cancel or Terminate. As a table opens",
+		"Blocked sessions in the main window.",
+		"Storage (toolbar): the tables as blocks sized by disk space, per schema, coloured by",
+		"dead rows; click a schema to zoom in, right-click a table for its indexes.",
 		"Advisor (toolbar): a quick check-up; it lists what it sees, with advice and a button",
 		"that opens the query to look at. It uses the health report checks with a status rule.",
+		"Heatmap (Chart tab): pick the columns for the rows, the columns and the value, e.g. day,",
+		"hour and count; point at a cell for its value. Empty cells have no value in the result.",
+		"Colour (Chart tab, for bar, line and heatmap): pick a palette colour; Save to library",
+		"stores it with the query.",
 		"Explain shows the plan as steps with their share of the cost, plus findings; Query >",
 		"Explain analyze runs the query and measures it. Text shows the plan as psql does.",
 		"Right-click a cell: View record, Copy record as CSV, Show only rows with",
@@ -453,8 +496,8 @@ func (u *appUI) showTips() {
 		"what is loaded, the query is not changed. Clear filter removes it.",
 		"Export… (under the grid): copy as CSV or for a spreadsheet, save as CSV, JSON or Excel.",
 		"Refresh (toolbar) runs the last query again every 5 to 60 seconds; Stop switches it off.",
-		"A result with a pid column (e.g. Active queries): click a row, then Cancel query or",
-		"Terminate session under the grid. Both always ask first.",
+		"A result with a pid column (e.g. Active queries): right-click a row for Explain query,",
+		"Cancel query or Terminate session. Cancel and Terminate always ask first.",
 		"Connect… > Saved: pick a saved server, or Save as… with a name, colour and production",
 		"flag (shared, no passwords). A production server is always read-only.",
 		"A query with a detail query: click a row to run the detail for that row (grid below).",

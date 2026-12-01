@@ -61,7 +61,12 @@ func (u *appUI) onTreeSelected(id widget.TreeNodeID) {
 	if u.suppressTree {
 		return
 	}
-	n := u.lib.Get(id)
+	if id == builtinRoot {
+		u.tree.ToggleBranch(id)
+		u.tree.Unselect(id)
+		return
+	}
+	n := u.treeNode(id)
 	if n == nil {
 		return
 	}
@@ -77,7 +82,7 @@ func (u *appUI) onTreeSelected(id widget.TreeNodeID) {
 
 // showQueryHeader shows the path, ID and description of a query above the editor.
 func (u *appUI) showQueryHeader(n *querylib.Node) {
-	u.queryTitle.SetText(u.lib.Path(n))
+	u.queryTitle.SetText(u.pathOf(n))
 	desc := n.Description
 	if n.Type != "" {
 		desc = strings.TrimSpace(desc + "  (type: " + n.Type + ")")

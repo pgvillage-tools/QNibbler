@@ -3,13 +3,121 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
-##Pruts
-## 2.5.0 – not released yet
+## 2.8.0 – 2026-12-01
 
+- Heatmap: a new chart type next to bar, line and pie. It takes three columns of the
+  result: the rows, the columns and the value (e.g. day, hour, count), and shows them
+  as a grid in one colour, light for low and dark for high, with a legend from the
+  lowest to the highest value. A combination that is not in the result stays empty
+  (grey), so "no data" is not mistaken for 0. The numbers show in the cells when they
+  fit; point at a cell to see its row, column and value. Rows and columns keep the
+  order of the query (its order by); labels that are all numbers, such as hours, are
+  sorted as numbers. A pair that comes more than once is added up. At most 50 columns
+  and 100 rows; beyond that a message says what to do.
+- Chart tab: the chart type Heatmap shows a third choice, Columns, and calls the first
+  one Rows. The edit dialog does the same ("rows from", "columns from", "values from");
+  the query file stores it as `"graph": "heatmap"` with `"colcol"` for the columns. An
+  older QNibbler shows no chart for such a query.
+- Chart colour per query: bar, line and heatmap charts get a *Colour* choice (with a
+  swatch) in the Chart tab and the edit dialog, from the chart palette: Blue
+  (Nibble-IT, the default), Orange, Green, Red, Purple, Teal, Ochre, Pink, Slate and
+  Brown. The query file stores the name, e.g. `"color": "green"`; without it a chart is
+  blue, so existing queries stay as they were, and an older QNibbler ignores it. A pie
+  keeps its several colours.
+- Storage treemap: zoomed into a schema, a click on a table opens a small information
+  panel next to the mouse: size (table, indexes, TOAST), rows, dead rows, rows changed
+  since the last analyze, the last vacuum, autovacuum, analyze and autoanalyze (with
+  how often), sequential and index scans, and rows inserted, updated and deleted. A
+  second click closes it. In "All schemas" a click still zooms into the schema. Times
+  are shown as the server reports them (its time zone), the same for every user.
+- Built-in library: a new folder *QNibbler demo* with two demo queries that need no
+  tables: Random week, one column per day (12 rows × 7 days of random numbers, the wide
+  form; its heatmap uses Mon as columns and Tue as values) and Random week as a heatmap
+  (the same in three columns: the whole week as a heatmap).
+
+## 2.7.0 – 2026-11-30
+
+- Storage treemap: the tables of the database as blocks sized by their disk space
+  (table, indexes and TOAST together), grouped per schema, in a separate window (the
+  Storage button in the toolbar, or *Database › Storage treemap*). The colour is the
+  share of dead rows, with the thresholds of the health report: green under 10 %,
+  orange 10–20 %, red 20 % or more (only tables with over 1,000 dead rows light up);
+  grey has no statistics yet. Point at a block for its sizes (table, indexes, TOAST),
+  rows, dead rows and last vacuum. Shows the largest 100, 200 (default) or 500 tables,
+  or all; the smaller tables of a schema are one grey block. The *Schema* selector in
+  the top bar lists the schemas largest first with their size and number of orange
+  and red tables, so a small schema is one pick away; clicking a schema (or its
+  smaller tables) in the map zooms in as well, *All schemas* zooms out. The selector is
+  as wide as its longest choice. Right-click a table: Copy name, Indexes of this table
+  (runs a query for its indexes in the main window), zoom. Reads
+  once and on Refresh, on its own read-only connection; closes when you disconnect or
+  connect elsewhere.
+
+## 2.6.0 – 2026-11-30
+
+- Lock tree: who blocks whom, as a tree in a separate window (the Locks button in
+  the toolbar, *Database › Lock tree*, or a click on the Waiting locks tile of the
+  Server pulse). The root causes (sessions that block others and do not wait
+  themselves) are on top in red, with the sessions they hold up below them; each line
+  shows pid, user, state, duration and, for a waiting session, the lock in plain words
+  (e.g. "waits 12 s for a row that another transaction changed"). A deadlock is marked. A
+  summary line counts the chains, the sessions held up and the longest wait. Click a
+  session to see its details in a grid under the tree (as View record: user, database,
+  state, how long, the lock it waits for, who blocks it, the query); right-click for Explain query, Cancel query or Terminate
+  session (they ask first, as in the grid). *As a table* opens *Activity › Blocked
+  sessions* in the main window. Refreshes every 2, 5 or 10 seconds on its own
+  read-only connection, with Pause; it closes when you disconnect or connect elsewhere.
+
+## 2.5.0 – 2026-11-30
+
+- Fixed: a left click on a grid cell did nothing (see 2.4.1, where this fix was
+  released first).
+- Explain query of a session: on a result with a pid column, "Explain query" in the
+  right-click menu of a row opens the plan of that session's query in a window
+  of its own, with the findings and advice of Visual Explain. The full query text is
+  fetched from pg_stat_activity (results often show it shortened); it is only
+  explained, never run; $1-style parameters of applications use GENERIC_PLAN
+  (PostgreSQL 16 and later); a session in another database is explained over a short
+  read-only connection to that database. A text the server shortened
+  (track_activity_query_size) or one without rights is explained in a clear message.
+  The window offers Copy query and To the SQL tab.
+- The session buttons under the grid (Cancel query, Terminate session) are gone: the
+  session actions are in the right-click menu of a row (Explain query, Cancel query,
+  Terminate session), so the bar under the grid only holds Copy and Export….
+- Edit dialog: the Detail SQL box shows 7 lines instead of 4.
+- Built-in library: three new queries in Performance (now 36): Transactions per
+  database (commits, rollbacks, rollback %), Most active tables (rows inserted,
+  updated, deleted, HOT updated, read) and Temp files and deadlocks per database (with
+  work_mem and deadlock_timeout). The Transactions/s, Rows/s and Temp files · deadlocks
+  tiles of the Server pulse open them; a test checks that every tile leads to a query.
 - Connect window in two panes: the saved connections as a list on the left (colour,
   name, "(production)" in bold), the connection details on the right. Clicking a saved
   connection fills the form and puts the cursor in Password; Save as… and Delete sit
   under the list. The divider can be moved; Enter in Password connects.
+- Server pulse (toolbar "Pulse", Database menu): a separate window with nine live tiles,
+  each a big number with a sparkline: connections (of max_connections), transactions/s,
+  cache hit in the interval, waiting locks, longest query, replication lag, rows/s read
+  and written, WAL/s, new temp files and deadlocks. One small query every 2, 5, 10 or
+  30 seconds on its own read-only connection, so it keeps beating while the main window
+  is busy; history of 5, 15 or 30 minutes in memory only; Pause. Tiles turn orange or
+  red at the health report thresholds (the Nibbler looks shocked at red); a click on a
+  tile opens the matching query in the main window. Closes on disconnect.
+- A click on a pulse tile or an Advisor finding finds its query also when it was moved
+  or renamed in the tree (by name), and otherwise runs that query from the built-in
+  starter library in the SQL tab (it did nothing when the library differed).
+- Built-in branch in the query tree: on top of our own library, a read-only branch in
+  italics "Built-in · QNibbler <version>" with the starter library of this version, so
+  new and improved queries arrive with every update. A built-in query cannot be edited, moved
+  or deleted (Save to library… in the SQL tab keeps a copy among our own). Pulse
+  tiles and Advisor buttons look in our library first, then select the built-in query
+  in the tree. Hidden when the tree already is the built-in library (no query file).
+
+## 2.4.1 – 2026-11-30
+
+- Fixed (since 2.3.0): a left click on a grid cell did nothing. The cells that catch
+  the right-click were built on a label that handles clicks itself, so the click never
+  reached the grid: no selected row, no cell value at the bottom, no detail query and
+  no session for Cancel query / Terminate session. A left click selects the cell again.
 
 ## 2.4.0 – 2026-11-24
 

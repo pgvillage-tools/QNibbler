@@ -1,0 +1,6 @@
+pid|usename|application_name|client|datname|state|state_secs|xact_secs|query_secs|query|blocked_by|waits_for
+205|postgres|holder||postgres|active|5.054574|5.055190|5.054574|select pg_sleep(25)||
+209|postgres|waiter1||postgres|active|4.053630|4.053630|4.053630|update lt set v=v+1 where id=1|{205}|ShareLock on transactionid
+213|postgres|waiter2||postgres|active|3.043099|3.043174|3.043099|lock table lt in access exclusive mode|{209,205}|AccessExclusiveLock on relation of lt
+217|postgres|waiter3||postgres|active|2.049285|2.049285|2.049285|select * from lt|{213}|AccessShareLock on relation of lt
+(4 rows)

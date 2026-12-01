@@ -19,6 +19,7 @@ type mascot struct {
 	mood  nibbler.Mood
 	since time.Time
 	last  []byte // pixels of the frame on screen: only redraw on a change
+	anim  *fyne.Animation
 }
 
 const mascotScale = 2
@@ -29,10 +30,17 @@ func newMascot() *mascot {
 	m.img.ScaleMode = canvas.ImageScalePixels
 	m.img.FillMode = canvas.ImageFillContain
 	m.img.SetMinSize(fyne.NewSize(nibbler.MascotWidth*mascotScale, nibbler.MascotHeight*mascotScale))
-	anim := fyne.NewAnimation(time.Second, func(float32) { m.tick() })
-	anim.RepeatCount = fyne.AnimationRepeatForever
-	anim.Start()
+	m.anim = fyne.NewAnimation(time.Second, func(float32) { m.tick() })
+	m.anim.RepeatCount = fyne.AnimationRepeatForever
+	m.anim.Start()
 	return m
+}
+
+// stopAnim stops his animation (when his window closes).
+func (m *mascot) stopAnim() {
+	if m != nil && m.anim != nil {
+		m.anim.Stop()
+	}
 }
 
 // set changes the mood. A short mood (hop, shock, jump) does not replace

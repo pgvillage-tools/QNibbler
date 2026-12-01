@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -17,7 +18,8 @@ import (
 
 // Right-click on the grid: every cell is a gridCell, a label that knows its
 // row and column and opens the cell menu on a secondary tap (right click,
-// or a two-finger click on a trackpad). A left click still goes to the table.
+// or a two-finger click on a trackpad). A left click selects the cell in the
+// table (see Tapped).
 
 type gridCell struct {
 	widget.Label
@@ -30,6 +32,15 @@ func newGridCell(g *gridView) *gridCell {
 	c.Truncation = fyne.TextTruncateEllipsis
 	c.ExtendBaseWidget(c)
 	return c
+}
+
+// Tapped selects the cell in the grid. The label underneath handles clicks
+// itself (text selection), so without this a left click never reached the
+// table: no selected row, no cell view, no detail query, no session to act on.
+func (c *gridCell) Tapped(*fyne.PointEvent) {
+	if c.g != nil && c.g.table != nil && c.id.Row >= 0 && c.id.Col >= 0 {
+		c.g.table.Select(c.id)
+	}
 }
 
 // TappedSecondary opens the cell menu at the mouse.
@@ -67,7 +78,9 @@ func (g *gridView) showCellMenu(id widget.TableCellID, at fyne.Position) {
 	if g == g.u.master {
 		if pc := pidColumn(res); pc >= 0 && !res.IsNull(row, pc) {
 			pid := strings.TrimSpace(res.Cell(row, pc))
+			pidNum, _ := strconv.Atoi(pid)
 			items = append(items, fyne.NewMenuItemSeparator(),
+				fyne.NewMenuItem("Explain query (pid "+pid+")…", func() { g.u.explainSession(pidNum) }),
 				fyne.NewMenuItem("Cancel query (pid "+pid+")…", func() {
 					g.u.pickSession(row)
 					g.u.signalSession(false)

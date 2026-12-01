@@ -9,11 +9,13 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"QNibbler/internal/chart"
 	"QNibbler/internal/querylib"
+	"QNibbler/internal/resultset"
 )
 
 // --- chart controls (Chart tab)
@@ -34,11 +36,14 @@ func (u *appUI) updateChartControls(node *querylib.Node) bool {
 	}
 	u.chartLabel.Options = opts
 	u.chartValue.Options = opts
+	u.chartCol.Options = opts
 	u.chartLabel.ClearSelected()
 	u.chartValue.ClearSelected()
+	u.chartCol.ClearSelected()
 	fromQuery := false
 	if len(opts) > 0 {
 		label, value := 0, u.firstNumericColumn(0)
+		col := -1
 		if node != nil && node.Graph() != "" {
 			u.chartType.SetSelected(strings.ToUpper(node.Graph()[:1]) + node.Graph()[1:])
 			fromQuery = true
@@ -48,16 +53,28 @@ func (u *appUI) updateChartControls(node *querylib.Node) bool {
 			if node.ValCol < len(opts) {
 				value = node.ValCol
 			}
+			if node.Graph() == "heatmap" && node.ColCol < len(opts) {
+				col = node.ColCol
+			}
+			u.chartColor.SetSelected(colorChoice(node.Color))
 		} else if node != nil {
 			u.chartType.SetSelected("None")
+			u.chartColor.SetSelected(colorChoice(""))
+		}
+		if strings.EqualFold(u.chartType.Selected, "heatmap") && col < 0 {
+			label, col, value = heatDefaults(u.master.numCols)
 		}
 		u.chartLabel.SetSelectedIndex(label)
 		if value >= 0 {
 			u.chartValue.SetSelectedIndex(value)
 		}
+		if col >= 0 {
+			u.chartCol.SetSelectedIndex(col)
+		}
 	}
 	u.chartLabel.Refresh()
 	u.chartValue.Refresh()
+	u.chartCol.Refresh()
 	u.suppress = false
 	u.drawChart()
 	return fromQuery && u.chart.kind != ""
@@ -77,33 +94,96 @@ func (u *appUI) onChartControls() {
 	if u.suppress {
 		return
 	}
+	if strings.EqualFold(u.chartType.Selected, "heatmap") && u.chartCol.SelectedIndex() < 0 && len(u.chartCol.Options) > 0 {
+		// just switched to a heatmap: rows, columns and value from the result
+		l, c, v := heatDefaults(u.master.numCols)
+		u.suppress = true
+		u.chartLabel.SetSelectedIndex(l)
+		u.chartCol.SetSelectedIndex(c)
+		if v >= 0 {
+			u.chartValue.SetSelectedIndex(v)
+		}
+		u.suppress = false
+	}
 	u.drawChart()
+}
+
+// heatDefaults: rows from the first column, columns from the second, values
+// from the first numeric column after those two (the last column if none).
+func heatDefaults(numCols []bool) (rows, cols, value int) {
+	n := len(numCols)
+	if n < 2 {
+		return 0, 0, n - 1
+	}
+	for j := 2; j < n; j++ {
+		if numCols[j] {
+			return 0, 1, j
+		}
+	}
+	return 0, 1, n - 1
+}
+
+// showChartCols shows the Columns choice for a heatmap only, and calls the
+// first choice Rows there.
+func (u *appUI) showChartCols(kind string) {
+	if kind == "bar" || kind == "line" || kind == "heatmap" {
+		u.chartColorTxt.Show()
+		u.chartColor.Show()
+		u.chartSwatch.FillColor = chart.ColorByName(u.chartColor.Selected)
+		u.chartSwatch.Show()
+		u.chartSwatch.Refresh()
+	} else {
+		u.chartColorTxt.Hide()
+		u.chartColor.Hide()
+		u.chartSwatch.Hide()
+	}
+	if kind == "heatmap" {
+		u.chartLabelTxt.SetText("Rows")
+		u.chartColTxt.Show()
+		u.chartCol.Show()
+	} else {
+		u.chartLabelTxt.SetText("Labels")
+		u.chartColTxt.Hide()
+		u.chartCol.Hide()
+	}
+}
+
+// setChartMsg sets the line above the chart (and what returns after hovering).
+func (u *appUI) setChartMsg(text string) {
+	u.chartBase = text
+	u.chartMsg.SetText(text)
 }
 
 // drawChart draws the chart from the current result and the controls.
 func (u *appUI) drawChart() {
 	kind := strings.ToLower(u.chartType.Selected)
 	res := u.master.res
+	u.showChartCols(kind)
+	u.chart.color = chart.ColorByName(u.chartColor.Selected)
 	switch {
 	case kind == "" || kind == "none":
 		u.chart.Clear()
-		u.chartMsg.SetText("Pick a chart type and the columns for labels and values.")
+		u.setChartMsg("Pick a chart type and the columns for labels and values.")
 		return
 	case !res.HasColumns():
 		u.chart.Clear()
-		u.chartMsg.SetText("Run a query first.")
+		u.setChartMsg("Run a query first.")
+		return
+	}
+	if kind == "heatmap" {
+		u.drawHeat()
 		return
 	}
 	li, vi := u.chartLabel.SelectedIndex(), u.chartValue.SelectedIndex()
 	if li < 0 || vi < 0 {
 		u.chart.Clear()
-		u.chartMsg.SetText("Pick the columns for labels and values.")
+		u.setChartMsg("Pick the columns for labels and values.")
 		return
 	}
 	labels, values, err := res.Series(li, vi)
 	if err != nil {
 		u.chart.Clear()
-		u.chartMsg.SetText(err.Error())
+		u.setChartMsg(err.Error())
 		return
 	}
 	title := "Result"
@@ -117,8 +197,66 @@ func (u *appUI) drawChart() {
 	if kind == "pie" && len(values) > maxSlices {
 		msg += fmt.Sprintf(" The smallest are combined into \"Other\" (%d slices at most).", maxSlices)
 	}
-	u.chartMsg.SetText(msg)
+	u.setChartMsg(msg)
 	u.chart.Set(kind, title, res.Columns[vi], labels, values)
+}
+
+// drawHeat draws the heatmap: rows, columns and value from three columns.
+func (u *appUI) drawHeat() {
+	res := u.master.res
+	li, ci, vi := u.chartLabel.SelectedIndex(), u.chartCol.SelectedIndex(), u.chartValue.SelectedIndex()
+	if li < 0 || ci < 0 || vi < 0 {
+		u.chart.Clear()
+		u.setChartMsg("Pick the columns for the rows, the columns and the values.")
+		return
+	}
+	if li == ci {
+		u.chart.Clear()
+		u.setChartMsg("Rows and columns need two different columns of the result.")
+		return
+	}
+	var rows, cols []string
+	var vals []float64
+	skipped := 0
+	label := func(r, c int) string {
+		if res.IsNull(r, c) {
+			return "(null)"
+		}
+		return res.Cell(r, c)
+	}
+	for r := range res.Rows {
+		v, ok := resultset.ParseNumber(res.Cell(r, vi))
+		if res.IsNull(r, vi) || !ok {
+			skipped++
+			continue
+		}
+		rows = append(rows, label(r, li))
+		cols = append(cols, label(r, ci))
+		vals = append(vals, v)
+	}
+	h, err := chart.BuildHeat(rows, cols, vals)
+	if err != nil {
+		u.chart.Clear()
+		if len(vals) == 0 && skipped > 0 {
+			err = fmt.Errorf("Column %s has no numbers to show.", res.Columns[vi])
+		}
+		u.setChartMsg(err.Error())
+		return
+	}
+	title := "Result"
+	if u.current != nil && strings.TrimSpace(u.master.sql) == strings.TrimSpace(u.current.SQL) {
+		title = u.current.Name
+	}
+	msg := fmt.Sprintf("%s by %s (rows) and %s (columns): %d × %d, %d with a value. Point at a cell for its value.",
+		res.Columns[vi], res.Columns[li], res.Columns[ci], len(h.Rows), len(h.Cols), h.Filled)
+	if h.Summed {
+		msg += " Pairs that came more than once are added up."
+	}
+	if skipped > 0 {
+		msg += fmt.Sprintf(" %d rows without a number are left out.", skipped)
+	}
+	u.setChartMsg(msg)
+	u.chart.SetHeat(title, res.Columns[vi], res.Columns[li], res.Columns[ci], h)
 }
 
 // --- chart widget
@@ -139,6 +277,13 @@ type chartView struct {
 	donut     image.Image // cached raster of the pie
 	donutSize int
 	donutData string
+
+	color            color.NRGBA // bar, line and heatmap colour
+	heat             *chart.Heat
+	rowName, colName string
+	onHover          func(info string) // a heatmap cell under the mouse ("" when it leaves)
+	hx, hy, hw, hh   float32           // the heatmap grid: left, top, cell width, row height
+	hoverCell        [2]int
 }
 
 func newChartView() *chartView {
@@ -152,6 +297,17 @@ func (c *chartView) Set(kind, title, valueName string, labels []string, values [
 	c.kind, c.title, c.valueName = kind, title, valueName
 	c.labels, c.values = labels, values
 	c.donut = nil
+	c.heat = nil
+	c.Refresh()
+}
+
+// SetHeat shows a heatmap.
+func (c *chartView) SetHeat(title, valueName, rowName, colName string, h *chart.Heat) {
+	c.kind, c.title, c.valueName = "heatmap", title, valueName
+	c.rowName, c.colName = rowName, colName
+	c.labels, c.values = nil, nil
+	c.heat = h
+	c.hoverCell = [2]int{-1, -1}
 	c.Refresh()
 }
 
@@ -181,6 +337,10 @@ func (r *chartRenderer) MinSize() fyne.Size {
 		return fyne.NewSize(420, float32(60+n*barRow))
 	case "line", "pie":
 		return fyne.NewSize(420, 320)
+	case "heatmap":
+		if h := r.c.heat; h != nil {
+			return fyne.NewSize(420, heatTop+float32(len(h.Rows))*heatRow+12)
+		}
 	}
 	return fyne.NewSize(100, 100)
 }
@@ -199,7 +359,7 @@ const (
 )
 
 func (c *chartView) draw(s fyne.Size) []fyne.CanvasObject {
-	if c.kind == "" || len(c.values) == 0 || s.Width < 50 || s.Height < 50 {
+	if c.kind == "" || (len(c.values) == 0 && c.heat == nil) || s.Width < 50 || s.Height < 50 {
 		return nil
 	}
 	fg := themeColor(theme.ColorNameForeground)
@@ -214,6 +374,8 @@ func (c *chartView) draw(s fyne.Size) []fyne.CanvasObject {
 		c.drawLine(d, s)
 	case "pie":
 		c.drawPie(d, s)
+	case "heatmap":
+		c.drawHeat(d, s)
 	}
 	return d.objs
 }
@@ -300,7 +462,7 @@ func (c *chartView) drawBars(d *drawing, s fyne.Size) {
 		d.text(lbl, x-textWidth(lbl, 11)/2, bottom+4, d.muted, 11, false, false)
 	}
 	x0 := plotX + float32(sc.Pos(0))*plotW
-	bar := chart.Color(0)
+	bar := c.base()
 	for i, v := range values {
 		y := top + float32(i*barRow)
 		d.text(fit(labels[i], labelW-4, fontSize), labelW, y+4, d.fg, fontSize, false, true)
@@ -344,7 +506,7 @@ func (c *chartView) drawLine(d *drawing, s fyne.Size) {
 		return left + plotW*float32(i)/float32(n-1)
 	}
 	yAt := func(v float64) float32 { return top + plotH - float32(sc.Pos(v))*plotH }
-	col := chart.Color(0)
+	col := c.base()
 	for i := 1; i < n; i++ {
 		d.line(xAt(i-1), yAt(values[i-1]), xAt(i), yAt(values[i]), col, 2.5)
 	}
@@ -418,3 +580,170 @@ func withAlpha(c color.Color, a uint8) color.Color {
 	r, g, b, _ := c.RGBA()
 	return color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: a}
 }
+
+// --- heatmap
+
+const (
+	heatTop = 88 // the grid starts under the title, the legend and the column labels
+	heatRow = 26
+)
+
+func (c *chartView) drawHeat(d *drawing, s fyne.Size) {
+	h := c.heat
+	if h == nil {
+		return
+	}
+	// legend: low → high in the one colour, and what an empty cell means
+	ly := float32(32)
+	x := d.text("low "+chart.FormatValue(h.Min), 0, ly, d.muted, 11, false, false) + 8
+	const steps = 24
+	for i := 0; i < steps; i++ {
+		d.rect(x+float32(i)*6, ly+2, 6, 12, chart.HeatColor(c.base(), float64(i)/(steps-1)), 0)
+	}
+	x += steps*6 + 8
+	x += d.text(chart.FormatValue(h.Max)+" high", x, ly, d.muted, 11, false, false) + 24
+	d.rect(x, ly+2, 12, 12, heatEmpty, 2)
+	d.text("no value", x+18, ly, d.muted, 11, false, false)
+
+	// row labels on the left
+	var longest float32
+	for _, r := range h.Rows {
+		longest = float32(math.Max(float64(longest), float64(textWidth(r, fontSize))))
+	}
+	// the left side holds the row labels and the rows' name
+	longest = float32(math.Max(float64(longest), float64(fyne.MeasureText(c.rowName, 11, fyne.TextStyle{Bold: true}).Width)))
+	left := float32(math.Min(float64(longest+14), float64(s.Width*0.3)))
+	gridW := s.Width - left - 4
+	if gridW < 60 {
+		return
+	}
+	cw := gridW / float32(len(h.Cols))
+	c.hx, c.hy, c.hw, c.hh = left, heatTop, cw, heatRow
+
+	// column labels: as many as fit
+	var maxLabel float32
+	for _, l := range h.Cols {
+		maxLabel = float32(math.Max(float64(maxLabel), float64(textWidth(l, 11))))
+	}
+	step := 1
+	if cw < maxLabel+6 {
+		step = int(math.Ceil(float64((maxLabel + 6) / cw)))
+	}
+	// the columns' name above the column labels, from where the grid starts
+	d.text(fit(c.colName+" →", gridW, 11), left+2, heatTop-38, d.muted, 11, true, false)
+	for j := 0; j < len(h.Cols); j += step {
+		l := fit(h.Cols[j], float32(step)*cw-2, 11)
+		d.text(l, left+float32(j)*cw+cw/2-textWidth(l, 11)/2, heatTop-20, d.muted, 11, false, false)
+	}
+	d.text(fit(c.rowName, left-8, 11), left-8, heatTop-20, d.muted, 11, true, true)
+
+	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	for i, rl := range h.Rows {
+		y := heatTop + float32(i)*heatRow
+		d.text(fit(rl, left-10, fontSize), left-8, y+5, d.fg, fontSize, false, true)
+		for j := range h.Cols {
+			cx := left + float32(j)*cw
+			v, ok := h.Value(i, j)
+			if !ok {
+				d.rect(cx+1, y+1, cw-2, heatRow-2, heatEmpty, 2)
+				continue
+			}
+			t := h.Share(v)
+			d.rect(cx+1, y+1, cw-2, heatRow-2, chart.HeatColor(c.base(), t), 2)
+			txt := chart.FormatValue(v)
+			if tw := textWidth(txt, 11); tw <= cw-6 {
+				col := d.fg
+				if chart.HeatDark(t) {
+					col = white
+				}
+				d.text(txt, cx+cw/2-tw/2, y+6, col, 11, false, false)
+			}
+		}
+	}
+}
+
+// base is the chart's colour (blue when none was set).
+func (c *chartView) base() color.NRGBA {
+	if c.color.A == 0 {
+		return chart.Color(0)
+	}
+	return c.color
+}
+
+// colorChoices are the palette colours as the selectors show them: "Blue" …
+func colorChoices() []string {
+	out := make([]string, len(chart.ColorNames))
+	for i, n := range chart.ColorNames {
+		out[i] = strings.ToUpper(n[:1]) + n[1:]
+	}
+	return out
+}
+
+// colorChoice gives the selector text of a stored colour name ("" is Blue).
+func colorChoice(name string) string { return colorChoices()[chart.ColorIndex(name)] }
+
+// colorToStore gives the name to store for a selector text: "" for blue, the
+// default, so queries without a colour stay as they were.
+func colorToStore(choice string) string {
+	if i := chart.ColorIndex(choice); i > 0 {
+		return chart.ColorNames[i]
+	}
+	return ""
+}
+
+// newSwatch is the small square showing the chosen colour.
+func newSwatch() *canvas.Rectangle {
+	r := canvas.NewRectangle(chart.Color(0))
+	r.CornerRadius = 3
+	r.SetMinSize(fyne.NewSize(16, 16))
+	return r
+}
+
+// heatEmpty is the colour of a cell without a value.
+var heatEmpty = color.NRGBA{R: 128, G: 128, B: 128, A: 35}
+
+// cellAt gives the heatmap cell under a point (-1, -1 if none).
+func (c *chartView) cellAt(p fyne.Position) (int, int) {
+	h := c.heat
+	if h == nil || c.hw <= 0 || p.X < c.hx || p.Y < c.hy {
+		return -1, -1
+	}
+	col := int((p.X - c.hx) / c.hw)
+	row := int((p.Y - c.hy) / c.hh)
+	if row < 0 || row >= len(h.Rows) || col < 0 || col >= len(h.Cols) {
+		return -1, -1
+	}
+	return row, col
+}
+
+func (c *chartView) MouseIn(e *desktop.MouseEvent) { c.MouseMoved(e) }
+
+func (c *chartView) MouseMoved(e *desktop.MouseEvent) {
+	if c.heat == nil || c.onHover == nil {
+		return
+	}
+	r, col := c.cellAt(e.Position)
+	if [2]int{r, col} == c.hoverCell {
+		return
+	}
+	c.hoverCell = [2]int{r, col}
+	if r < 0 {
+		c.onHover("")
+		return
+	}
+	h := c.heat
+	val := "no value"
+	if v, ok := h.Value(r, col); ok {
+		val = c.valueName + " " + chart.FormatValue(v)
+	}
+	c.onHover(fmt.Sprintf("%s %s · %s %s · %s", c.rowName, h.Rows[r], c.colName, h.Cols[col], val))
+}
+
+func (c *chartView) MouseOut() {
+	if c.heat != nil && c.onHover != nil {
+		c.hoverCell = [2]int{-1, -1}
+		c.onHover("")
+	}
+}
+
+var _ desktop.Hoverable = (*chartView)(nil)

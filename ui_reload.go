@@ -45,18 +45,22 @@ func (u *appUI) checkQueryFile() {
 // applyReloaded puts a reloaded library in place, keeping the selection and
 // the open query where they still exist.
 func (u *appUI) applyReloaded(lib *querylib.Library) {
+	// only nodes of our library follow the file; a built-in query stays as it is
 	var selectedID, currentID, oldSQL string
-	if u.selected != nil {
+	if u.selected != nil && u.lib.Get(u.selected.ID()) == u.selected {
 		selectedID = u.selected.ID()
 	}
-	if u.current != nil {
+	if u.current != nil && u.lib.Get(u.current.ID()) == u.current {
 		currentID, oldSQL = u.current.ID(), u.current.SQL
 	}
+	keepSelected := u.isBuiltin(u.selected)
 	u.lib = lib
 	u.tree.Refresh()
 	u.updateTreeInfo()
 
-	u.selected = lib.Get(selectedID)
+	if !keepSelected {
+		u.selected = lib.Get(selectedID)
+	}
 	u.refreshTreeButtons()
 
 	msg := "The query file was changed outside QNibbler: reloaded " + shortPath(lib.FilePath())

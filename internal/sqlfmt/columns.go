@@ -159,3 +159,14 @@ func ident(t token) string {
 	}
 	return strings.ToLower(t.text)
 }
+
+// HasParams reports whether the SQL uses $1-style parameters (outside
+// strings, quoted names and comments), as statements sent by applications do.
+func HasParams(sql string) bool {
+	for _, t := range lex(sql) {
+		if t.k == kParam && strings.HasPrefix(t.text, "$") {
+			return true
+		}
+	}
+	return false
+}

@@ -43,6 +43,8 @@ type Node struct {
 	GraphType   string  `json:"graph,omitempty"`
 	ValCol      int     `json:"valcol,omitempty"`
 	LabCol      int     `json:"labelcol,omitempty"`
+	ColCol      int     `json:"colcol,omitempty"` // heatmap: the column of the heatmap columns (LabCol gives its rows)
+	Color       string  `json:"color,omitempty"`  // bar, line, heatmap: a palette colour name; empty is blue
 	Children    []*Node `json:"children,omitempty"`
 	// Detail runs when a row of this query's result is clicked; {column}
 	// in its SQL and name takes the value of that row (see internal/params).
@@ -74,22 +76,24 @@ func (n *Node) MarshalJSON() ([]byte, error) {
 		GraphType   string   `json:"graph,omitempty"`
 		LabCol      int      `json:"labelcol,omitempty"`
 		ValCol      int      `json:"valcol,omitempty"`
+		ColCol      int      `json:"colcol,omitempty"`
+		Color       string   `json:"color,omitempty"`
 		SQL         string   `json:"sql,omitempty"`
 		Detail      *Node    `json:"detail,omitempty"`
 		Children    *[]*Node `json:"children,omitempty"`
 	}
 	p := plain{Name: n.Name, QueryID: n.QueryID, Type: n.Type, Description: n.Description,
-		GraphType: n.GraphType, LabCol: n.LabCol, ValCol: n.ValCol, SQL: n.SQL, Detail: n.Detail}
+		GraphType: n.GraphType, LabCol: n.LabCol, ValCol: n.ValCol, ColCol: n.ColCol, Color: n.Color, SQL: n.SQL, Detail: n.Detail}
 	if n.Children != nil {
 		p.Children = &n.Children
 	}
 	return json.Marshal(p)
 }
 
-// Graph is the normalised chart type: "", "pie", "bar" or "line".
+// Graph is the normalised chart type: "", "pie", "bar", "line" or "heatmap".
 func (n *Node) Graph() string {
 	switch g := strings.ToLower(strings.TrimSpace(n.GraphType)); g {
-	case "pie", "bar", "line":
+	case "pie", "bar", "line", "heatmap":
 		return g
 	}
 	return ""
@@ -111,6 +115,40 @@ func (l *Library) Find(path string) *Node {
 		}
 	}
 	return l.Get(strings.Join(parts, sep))
+}
+
+// FindByName gives the first query (not folder) with this name anywhere in
+// the tree, ignoring case (nil if none): for a query that was moved.
+func (l *Library) FindByName(name string) *Node {
+	name = strings.TrimSpace(name)
+	if l == nil || name == "" {
+		return nil
+	}
+	var found *Node
+	var walk func(nodes []*Node)
+	walk = func(nodes []*Node) {
+		for _, n := range nodes {
+			if found != nil {
+				return
+			}
+			if !n.IsFolder() && strings.EqualFold(n.Name, name) {
+				found = n
+				return
+			}
+			walk(n.Children)
+		}
+	}
+	walk(l.Roots)
+	return found
+}
+
+// Locate finds a query by its path, or else by its name anywhere in the tree.
+func (l *Library) Locate(path string) *Node {
+	if n := l.Find(path); n != nil && !n.IsFolder() {
+		return n
+	}
+	parts := strings.Split(path, "/")
+	return l.FindByName(parts[len(parts)-1])
 }
 
 // sep separates the names in an ID; a control character never appears in a name.

@@ -138,6 +138,9 @@ func (u *appUI) connect(p pg.Params, retry func()) {
 			old := u.sess
 			u.sess = sess
 			if old != nil {
+				u.closePulse() // the pulse watched the previous server
+				u.closeLockTree()
+				u.closeStorage()
 				go old.Close(context.Background())
 			}
 			u.cfg.LastConnection = config.Connection{Host: p.Host, Port: p.Port, User: p.User, Database: p.Database, SSLMode: p.SSLMode}
@@ -185,6 +188,9 @@ func (u *appUI) disconnect() {
 		return
 	}
 	u.autoRefreshOff("")
+	u.closePulse()
+	u.closeLockTree()
+	u.closeStorage()
 	old := u.sess
 	u.sess = nil
 	go old.Close(context.Background())
@@ -196,6 +202,9 @@ func (u *appUI) disconnect() {
 // connectionLost offers to reconnect with the same settings.
 func (u *appUI) connectionLost() {
 	u.autoRefreshOff("")
+	u.closePulse()
+	u.closeLockTree()
+	u.closeStorage()
 	if u.sess == nil {
 		return
 	}

@@ -83,7 +83,7 @@ func planFrom(res *resultset.Result) (*plan.Plan, error) {
 
 // showPlan puts the plan view in the Data tab.
 func (u *appUI) showPlan(p *plan.Plan) {
-	u.dataBox.Objects = []fyne.CanvasObject{u.newPlanView(p)}
+	u.dataBox.Objects = []fyne.CanvasObject{u.newPlanView(p, u.w, u.closePlan)}
 	u.dataBox.Refresh()
 	u.tabs.Select(u.tabData)
 	u.mascot.set(nibbler.Hop)
@@ -98,7 +98,9 @@ func (u *appUI) closePlan() {
 	u.setStatus("Plan closed")
 }
 
-func (u *appUI) newPlanView(p *plan.Plan) fyne.CanvasObject {
+// newPlanView builds the plan view; win owns its dialogs (the main window or a
+// plan window of its own); back, when not nil, adds "Back to result".
+func (u *appUI) newPlanView(p *plan.Plan, win fyne.Window, back func()) fyne.CanvasObject {
 	rows := p.Rows()
 	heaviest := 0
 	for i, r := range rows {
@@ -130,7 +132,7 @@ func (u *appUI) newPlanView(p *plan.Plan) fyne.CanvasObject {
 		l := widget.NewLabel("I see: " + f.Text)
 		l.Wrapping = fyne.TextWrapWord
 		findings.Add(container.NewBorder(nil, nil, container.NewVBox(widget.NewIcon(icon)), nil,
-			container.NewVBox(l, u.adviceBox(f.Advice))))
+			container.NewVBox(l, u.adviceBox(f.Advice, win))))
 	}
 
 	// --- the steps
@@ -236,13 +238,15 @@ func (u *appUI) newPlanView(p *plan.Plan) fyne.CanvasObject {
 		}
 	})
 	copyBtn := widget.NewButtonWithIcon("Copy JSON", theme.ContentCopyIcon(), func() {
-		u.w.Clipboard().SetContent(p.JSON)
+		win.Clipboard().SetContent(p.JSON)
 		u.setStatus("Plan copied as JSON")
 	})
-	closeBtn := widget.NewButtonWithIcon("Back to result", theme.NavigateBackIcon(), u.closePlan)
+	buttons := container.NewHBox(textBtn, copyBtn)
+	if back != nil {
+		buttons.Add(widget.NewButtonWithIcon("Back to result", theme.NavigateBackIcon(), back))
+	}
 
-	head := container.NewBorder(nil, nil, nil,
-		container.NewHBox(textBtn, copyBtn, closeBtn), container.NewVBox(title, summary))
+	head := container.NewBorder(nil, nil, nil, buttons, container.NewVBox(title, summary))
 	steps := container.NewBorder(nil, container.NewVBox(widget.NewSeparator(), details), nil, nil,
 		container.NewStack(table, textView))
 	// the advisor and the steps share the space; the divider can be moved
@@ -256,7 +260,7 @@ func (u *appUI) newPlanView(p *plan.Plan) fyne.CanvasObject {
 
 // adviceBox: the suggestion of a finding (SQL to copy, with a caution) and
 // buttons for the read-only queries that help to look into it.
-func (u *appUI) adviceBox(a plan.Advice) fyne.CanvasObject {
+func (u *appUI) adviceBox(a plan.Advice, win fyne.Window) fyne.CanvasObject {
 	box := container.NewVBox()
 	if a.Suggest != "" {
 		sql := widget.NewLabel("→ " + a.Suggest)
@@ -264,7 +268,7 @@ func (u *appUI) adviceBox(a plan.Advice) fyne.CanvasObject {
 		sql.Wrapping = fyne.TextWrapWord
 		suggest := a.Suggest
 		copyBtn := widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), func() {
-			u.w.Clipboard().SetContent(suggest)
+			win.Clipboard().SetContent(suggest)
 			u.setStatus("Copied: " + suggest + "  (QNibbler does not run it: paste it where you change things)")
 		})
 		copyBtn.Importance = widget.LowImportance
@@ -280,7 +284,7 @@ func (u *appUI) adviceBox(a plan.Advice) fyne.CanvasObject {
 		row := container.NewHBox()
 		for _, l := range a.Looks {
 			l := l
-			b := widget.NewButtonWithIcon(l.Label, theme.SearchIcon(), func() { u.runLook(l) })
+			b := widget.NewButtonWithIcon(l.Label, theme.SearchIcon(), func() { u.runLook(l, win) })
 			b.Importance = widget.LowImportance
 			row.Add(b)
 		}
@@ -291,7 +295,7 @@ func (u *appUI) adviceBox(a plan.Advice) fyne.CanvasObject {
 
 // runLook runs a follow-up query of the plan advisor and shows its result in
 // a window on top, so the plan stays where it is.
-func (u *appUI) runLook(l plan.Look) {
+func (u *appUI) runLook(l plan.Look, win fyne.Window) {
 	if u.busy {
 		u.setStatus("Busy: wait for the current statement, or press Stop")
 		return
@@ -308,7 +312,7 @@ func (u *appUI) runLook(l plan.Look) {
 			u.setBusy(false, "")
 			if err != nil {
 				u.mascot.set(nibbler.Shock)
-				dialog.ShowError(err, u.w)
+				dialog.ShowError(err, win)
 				return
 			}
 			u.mascot.set(nibbler.Hop)
@@ -318,7 +322,7 @@ func (u *appUI) runLook(l plan.Look) {
 			closeBtn := widget.NewButton("Close", func() { d.Hide() })
 			closeBtn.Importance = widget.HighImportance
 			content := container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), closeBtn), nil, nil, g.box)
-			d = dialog.NewCustomWithoutButtons(l.Title, content, u.w)
+			d = dialog.NewCustomWithoutButtons(l.Title, content, win)
 			d.Resize(fyne.NewSize(900, 420))
 			d.Show()
 			u.setStatus(l.Title + ": " + res.Summary())

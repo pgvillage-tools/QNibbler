@@ -12,7 +12,7 @@ It runs on macOS, Windows and Linux (Fyne GUI, pgx driver).
 ├──────────────────────┬───────────────────────────────────────────────────────┤
 │                      │  SQL │ Data │ Chart │ History                          │
 │ ▸ Overview           │                                                       │
-│ ▾ Performance        │   (sortable grid / bar · line · donut chart)          │
+│ ▾ Performance        │   (sortable grid / bar · line · donut · heatmap)      │
 │     Cache hit ratio  │                                                       │
 │     Unused indexes   │                                                       │
 │ ▸ Maintenance …      │                                                       │
@@ -50,8 +50,9 @@ report. Your existing `config.json` and `queries.json` keep working.
 - The report file is written completely (via a temporary file) before it is opened.
 
 **New features**
-- **Built-in starter library**: 33 DBA queries in 7 folders (activity, storage,
-  performance, vacuum, replication, security), many with a chart. It is used until
+- **Built-in starter library**: 36 DBA queries in 7 folders (activity, storage,
+  performance, vacuum, replication, security), many with a chart, plus a *QNibbler
+  demo* folder with 2 demo queries (one a heatmap). It is used until
   the first change, which saves it as the shared query library.
 - **Shared data folder** per computer for the query library, as in pgTestBuilder
   (see *Data folder* below).
@@ -59,6 +60,22 @@ report. Your existing `config.json` and `queries.json` keep working.
   folders; changes are saved to the query file at once (with a `.bak` copy).
 - **SQL editor**: edit the query or type your own; Cmd/Ctrl+Enter or F5 runs; with
   text selected, only the selection runs. Scripts with several statements work.
+- **Server pulse**: a separate window with nine live tiles and sparklines (connections,
+  transactions/s, cache hit, locks, longest query, replication lag, rows, WAL, temp
+  files and deadlocks) on its own read-only connection; click a tile to look deeper.
+- **Lock tree**: who blocks whom, as a tree in a separate window (the Locks button,
+  *Database › Lock tree* or the Waiting locks tile of the pulse). The sessions that
+  block others without waiting themselves (the root causes) are on top in red; each
+  line shows the pid, user, state, how long and the lock it waits for. A deadlock is
+  marked. Right-click a session for Explain query, Cancel query or Terminate session;
+  *As a table* opens *Activity › Blocked sessions*. Refreshes every 2, 5 or 10 seconds
+  on its own read-only connection.
+- **Storage treemap**: the tables as blocks sized by disk space, grouped per schema and
+  coloured by dead rows (green, orange, red, as the health report), in a separate window
+  (the Storage button or *Database › Storage treemap*). Point at a block for its sizes,
+  rows and last vacuum; pick a schema in the top bar (with its number of orange and red
+  tables) or click it to zoom in; zoomed in, click a table for a panel with its
+  vacuum and analyze history, scans and rows written; right-click a table for its indexes.
 - **Advisor**: a quick check-up of the server ("I see this, so look at that"), with a
   button per finding that opens the query to look at.
 - **Explain** shows the query plan visually: the steps with their share of the cost,
@@ -73,13 +90,19 @@ report. Your existing `config.json` and `queries.json` keep working.
   tab-separated (pastes straight into Excel/Numbers columns), or save as CSV, JSON
   (numbers and booleans typed, NULL as null) or Excel .xlsx (bold frozen header with
   a filter, numbers as numbers; no extra library). Works for the detail grid too.
-- **Charts**: bar, line and donut, drawn natively in the theme colours (light and
+- **Charts**: bar, line, donut and heatmap, drawn natively in the theme colours (light and
   dark mode). Any result can be charted: pick the type and the columns in the
   Chart tab. Queries with `"graph"` in the query file open their chart directly.
+  A **heatmap** takes three columns: rows, columns and a value (e.g. day, hour, count),
+  as a grid in one colour from light (low) to dark (high); empty cells have no value.
+  The numbers show in the cells when they fit; point at a cell for its value.
+  Bar, line and heatmap charts take a **colour** from the chart palette (Blue, Orange,
+  Green, Red, Purple, Teal, Ochre, Pink, Slate, Brown), stored per query.
 - **Auto-refresh**: "Refresh every 5 / 10 / 30 / 60 s" keeps the last query live
   (e.g. Active queries, Locks), chart included. Only for read-only queries; per session.
-- **Cancel or terminate a session** from any result with a `pid` column (e.g. Active
-  queries): click the row, then *Cancel query* or *Terminate session*; always asks first.
+- **Explain, cancel or terminate a session** from any result with a `pid` column (e.g.
+  Active queries): right-click the row for *Explain query* (its plan in a window of its
+  own, never run), *Cancel query* or *Terminate session* (these always ask first).
 - **Saved connections** (shared, no passwords) with a colour per server; a production
   server is always read-only and named in the window title.
 - **Format SQL**: one click lays out the SQL (new lines, indents, keywords in
@@ -143,8 +166,10 @@ The same JSON format as version 1, one optional field added (`description`):
 |---|---|
 | `name` | Shown in the tree. Folders have `children`, queries have `sql`. |
 | `sql` | One statement or a script. A script shows the last result with rows. |
-| `graph` | `none`, `bar`, `line` or `pie` (opens the Chart tab after running). |
-| `labelcol`, `valcol` | Column numbers (from 0) for the chart labels and values. |
+| `graph` | `none`, `bar`, `line`, `pie` or `heatmap` (opens the Chart tab after running). |
+| `labelcol`, `valcol` | Column numbers (from 0) for the chart labels and values; for a heatmap `labelcol` gives the rows. |
+| `colcol` | Heatmap only: the column number of the heatmap columns. |
+| `color` | Bar, line, heatmap: `blue` (default), `orange`, `green`, `red`, `purple`, `teal`, `ochre`, `pink`, `slate` or `brown`. |
 | `type`, `description` | Free text, shown above the SQL. |
 
 A `query_id` from QNibble 1 files is kept when the file is saved, but not shown or used.
@@ -180,6 +205,17 @@ In the edit dialog (pencil) the detail is in *Detail name* and *Detail SQL*.
 
 Problems (a query without SQL, two queries with the same name in one folder,
 an unknown graph type) don't stop loading: *File > Reload query file* lists them.
+
+### Built-in queries
+
+On top of your own library the tree has a read-only branch **Built-in** (in italics) with the
+queries that come with this version of QNibbler; it is updated with every new version.
+To change one, there are two ways:
+
+- open it and use **Save to library…** in the SQL tab: the copy goes among your own
+  queries;
+- or copy its SQL in the SQL tab (**Copy**) and make a new query with **+ Query** under
+  the tree, in the folder of your choice.
 
 ### Editing the query tree in the window
 
@@ -301,12 +337,15 @@ ui*.go, sqlentry.go         the window (Fyne)
 internal/pg                 connection, running SQL, cancelling, errors (pgx/pgconn)
 internal/resultset          a result as text: sorting, chart series, CSV/TSV/JSON/XLSX export
 internal/sqlguard           does SQL only read? (comments, strings, $$ aware)
+internal/pulse              Server pulse: the sampling query, rates, history, thresholds
+internal/locktree           Lock tree: who blocks whom, roots, deadlocks, lock words
+internal/treemap            Storage treemap: table sizes, grouping, squarified layout
 internal/plan               EXPLAIN (FORMAT JSON): steps, shares, findings, text
 internal/nibbler            the Nibbler: About animation and status bar mascot
 internal/sqlfmt             SQL layout (Format button); checks the query stays the same
 internal/querylib           query tree + starter.json
 internal/report             health checks (checks.json), status rules, HTML + SVG
-internal/chart              colours, axis scales, donut raster
+internal/chart              colours, axis scales, donut raster, heatmap grid
 internal/config             config.json (personal settings)
 internal/datadir            the shared data folder per computer
 build/package.sh, VERSION   packages for macOS, Windows, Linux; the version

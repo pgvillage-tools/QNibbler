@@ -43,6 +43,7 @@ func (u *appUI) refreshTreeButtons() {
 			b.Disable()
 		}
 	}
+
 }
 
 // insertPoint: a selected folder takes new items inside; a selected query
@@ -138,7 +139,13 @@ func (u *appUI) saveEditorToLibrary() {
 			kind := strings.ToLower(u.chartType.Selected)
 			li, vi := u.chartLabel.SelectedIndex(), u.chartValue.SelectedIndex()
 			if kind != "" && kind != "none" && li >= 0 && vi >= 0 && u.master.res.HasColumns() {
-				n.GraphType, n.LabCol, n.ValCol = kind, li, vi
+				n.GraphType, n.LabCol, n.ValCol, n.ColCol, n.Color = kind, li, vi, 0, ""
+				if kind == "heatmap" {
+					n.ColCol = max(u.chartCol.SelectedIndex(), 0)
+				}
+				if kind != "pie" {
+					n.Color = colorToStore(u.chartColor.Selected)
+				}
 			}
 			return n
 		}
@@ -209,7 +216,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		typ.SetText(init.Type)
 		typ.SetPlaceHolder("optional, free text")
 		names, kinds := u.resultColumnsFor(init.SQL)
-		cc = newChartCols(names, kinds, init.Graph(), init.LabCol, init.ValCol)
+		cc = newChartCols(names, kinds, init.Graph(), init.LabCol, init.ColCol, init.ValCol, init.Color)
 		sql = widget.NewMultiLineEntry()
 		sql.TextStyle = fyne.TextStyle{Monospace: true}
 		sql.Wrapping = fyne.TextWrapOff
@@ -219,7 +226,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		detailSQL = widget.NewMultiLineEntry()
 		detailSQL.TextStyle = fyne.TextStyle{Monospace: true}
 		detailSQL.Wrapping = fyne.TextWrapOff
-		detailSQL.SetMinRowsVisible(4)
+		detailSQL.SetMinRowsVisible(7)
 		detailSQL.SetPlaceHolder("optional: runs when a row is clicked, e.g.\nselect tablename from pg_tables where tableowner = {usename}")
 		if init.Detail != nil {
 			detailName.SetText(init.Detail.Name)
@@ -252,8 +259,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 				}
 			})
 		}
-		chartItem := widget.NewFormItem("Chart", container.NewHBox(cc.graph,
-			widget.NewLabel("labels from"), cc.lab, widget.NewLabel("values from"), cc.val))
+		chartItem := widget.NewFormItem("Chart", cc.row())
 		chartItem.HintText = "The column names follow the SQL (numbers count from 0)"
 		items = append(items,
 			widget.NewFormItem("Type", typ),
@@ -287,11 +293,12 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 			if strings.TrimSpace(detailSQL.Text) != "" {
 				with.Detail = &querylib.Node{Name: strings.TrimSpace(detailName.Text), SQL: detailSQL.Text}
 			}
-			with.GraphType, with.LabCol, with.ValCol = "", 0, 0
+			with.GraphType, with.LabCol, with.ColCol, with.ValCol, with.Color = "", 0, 0, 0, ""
 			if g := cc.graph.Selected; g != "none" && g != "" {
 				with.GraphType = g
-				with.LabCol, with.ValCol = cc.chosen()
-				if n := len(cc.names); cc.names != nil && (with.LabCol >= n || with.ValCol >= n) {
+				with.LabCol, with.ColCol, with.ValCol = cc.chosen()
+				with.Color = cc.chosenColor()
+				if n := len(cc.names); cc.names != nil && (with.LabCol >= n || with.ColCol >= n || with.ValCol >= n) {
 					u.retryNode(fmt.Errorf("the chart uses a column the query does not have (it has %d: %s)",
 						n, strings.Join(cc.names, ", ")), existing, folder, parent, after, with)
 					return
@@ -409,10 +416,22 @@ func (u *appUI) libraryChanged(focus *querylib.Node) {
 	u.reveal(focus)
 }
 
-// reveal opens the folders above n and selects it (without running it).
+// reveal opens the folders above n and selects it (without running it);
+// n may be a query of our library or of the Built-in branch.
 func (u *appUI) reveal(n *querylib.Node) {
 	u.selected = nil
-	if n != nil && u.lib.Get(n.ID()) == n {
+	if u.isBuiltin(n) {
+		u.tree.OpenBranch(builtinRoot)
+		for p := u.builtin.Parent(n); p != nil; p = u.builtin.Parent(p) {
+			u.tree.OpenBranch(builtinTreeID(p.ID()))
+		}
+		id := builtinTreeID(n.ID())
+		u.suppressTree = true
+		u.tree.Select(id)
+		u.suppressTree = false
+		u.tree.ScrollTo(id)
+		u.selected = n
+	} else if n != nil && u.lib.Get(n.ID()) == n {
 		for p := u.lib.Parent(n); p != nil; p = u.lib.Parent(p) {
 			u.tree.OpenBranch(p.ID())
 		}
