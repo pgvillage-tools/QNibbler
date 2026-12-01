@@ -3,6 +3,7 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
+##Pruts
 ## 2.5.0 – not released yet
 
 - Connect window in two panes: the saved connections as a list on the left (colour,
