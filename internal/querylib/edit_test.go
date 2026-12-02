@@ -1,12 +1,12 @@
 package querylib
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
-	"strings"
-	"testing"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
 const sample = `[
@@ -17,176 +17,194 @@ const sample = `[
   {"name": "Other", "children": [{"name": "C", "sql": "select 3"}]}
 ]`
 
-func load(t *testing.T) (*Library, string) {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "queries.json")
-	if err := os.WriteFile(p, []byte(sample), 0o644); err != nil {
-		t.Fatal(err)
-	}
+// load writes the sample to a temporary queries.json and loads it.
+func load() (*Library, string) {
+	p := filepath.Join(GinkgoT().TempDir(), "queries.json")
+	Expect(os.WriteFile(p, []byte(sample), 0o644)).To(Succeed())
 	l, err := Load(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	Expect(err).NotTo(HaveOccurred())
 	return l, p
 }
 
-func names(nodes []*Node) string {
+func names(nodes []*Node) []string {
 	var s []string
 	for _, n := range nodes {
 		s = append(s, n.Name)
 	}
-	return strings.Join(s, ",")
+	return s
 }
 
-func TestEditAndSave(t *testing.T) {
-	l, p := load(t)
-	main, other := l.Get("Main"), l.Get("Other")
-	a := l.Get("Main\x1fA")
+var _ = Describe("Editing the query tree", func() {
+	var l *Library
+	var p string
+	var main, other, a *Node
+	BeforeEach(func() {
+		l, p = load()
+		main, other, a = l.Get("Main"), l.Get("Other"), l.Get("Main\x1fA")
+	})
 
-	// add a query after A, an empty folder at the top
-	q := NewQuery("New", "select now()")
-	if err := l.Add(main, q, a); err != nil {
-		t.Fatal(err)
-	}
-	if names(main.Children) != "A,New,B" || l.Get("Main\x1fNew") != q {
-		t.Fatalf("add: %s", names(main.Children))
-	}
-	if err := l.Add(main, NewQuery("B", "x"), nil); err == nil {
-		t.Fatal("duplicate name accepted")
-	}
-	f := NewFolder("Empty")
-	if err := l.Add(nil, f, nil); err != nil || !l.IsBranch("Empty") {
-		t.Fatalf("folder: %v", err)
-	}
+	It("adds a query after the selected one", func() {
+		q := NewQuery("New", "select now()")
+		Expect(l.Add(main, q, a)).To(Succeed())
+		Expect(names(main.Children)).To(Equal([]string{"A", "New", "B"}))
+		Expect(l.Get("Main\x1fNew")).To(BeIdenticalTo(q))
+	})
 
-	// update: rename and move B to Other
-	b := l.Get("Main\x1fB")
-	if err := l.Update(b, other, Node{Name: "B2", SQL: "select 22", GraphType: "pie", ValCol: 1}); err != nil {
-		t.Fatal(err)
-	}
-	if l.Get("Other\x1fB2") != b || names(main.Children) != "A,New" || l.Parent(b) != other {
-		t.Fatalf("update/move failed: %s / %s", names(main.Children), names(other.Children))
-	}
-	if err := l.Update(main, main, Node{Name: "Main"}); err == nil {
-		t.Fatal("folder moved into itself")
-	}
+	It("refuses a second query with the same name in a folder", func() {
+		Expect(l.Add(main, NewQuery("B", "x"), nil)).NotTo(Succeed())
+	})
 
-	// move up/down
-	if !l.Move(q, -1) || names(main.Children) != "New,A" || l.Move(q, -1) {
-		t.Fatalf("move: %s", names(main.Children))
-	}
-	if c := CountQueries(main); c != 2 {
-		t.Fatalf("count %d", c)
-	}
+	It("adds an empty folder at the top", func() {
+		Expect(l.Add(nil, NewFolder("Empty"), nil)).To(Succeed())
+		Expect(l.IsBranch("Empty")).To(BeTrue())
+	})
 
-	// editing a query from QNibble 1 keeps its old query_id
-	if err := l.Update(a, main, Node{Name: "A", SQL: "select 1", Type: "t", GraphType: "bar", ValCol: 1}); err != nil || a.QueryID != "M-1" {
-		t.Fatalf("query_id lost on edit: %v %q", err, a.QueryID)
-	}
+	It("renames a query and moves it to another folder", func() {
+		b := l.Get("Main\x1fB")
+		Expect(l.Update(b, other, Node{Name: "B2", SQL: "select 22", GraphType: "pie", ValCol: 1})).To(Succeed())
+		Expect(l.Get("Other\x1fB2")).To(BeIdenticalTo(b))
+		Expect(names(main.Children)).To(Equal([]string{"A"}))
+		Expect(l.Parent(b)).To(BeIdenticalTo(other))
+	})
 
-	// save, with backup of the original
-	if err := l.Save(false); err != nil {
-		t.Fatal(err)
-	}
-	if bak, _ := os.ReadFile(p + ".bak"); string(bak) != sample {
-		t.Fatal("backup is not the original file")
-	}
-	l2, err := Load(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if names(l2.Roots) != "Main,Other,Empty" || !l2.IsBranch("Empty") || len(l2.Get("Empty").Children) != 0 {
-		t.Fatalf("reload roots: %s", names(l2.Roots))
-	}
-	if n := l2.Get("Main\x1fA"); n.QueryID != "M-1" || n.Type != "t" || n.Graph() != "bar" || n.ValCol != 1 {
-		t.Fatalf("fields lost: %+v", n)
-	}
-	if n := l2.Get("Other\x1fB2"); n == nil || n.SQL != "select 22" || n.Graph() != "pie" {
-		t.Fatalf("moved query lost: %+v", n)
-	}
+	It("refuses to move a folder into itself", func() {
+		Expect(l.Update(main, main, Node{Name: "Main"})).NotTo(Succeed())
+	})
 
-	// delete a folder with its queries
-	l.Delete(other)
-	if l.Get("Other") != nil || l.Count() != 2 {
-		t.Fatal("delete")
-	}
+	It("moves a query up, but not past the top", func() {
+		b := l.Get("Main\x1fB")
+		Expect(l.Move(b, -1)).To(BeTrue())
+		Expect(names(main.Children)).To(Equal([]string{"B", "A"}))
+		Expect(l.Move(b, -1)).To(BeFalse())
+		Expect(CountQueries(main)).To(Equal(2))
+	})
 
-	// someone else changes the file: refused without force
-	time.Sleep(20 * time.Millisecond)
-	future := time.Now().Add(time.Minute)
-	os.Chtimes(p, future, future)
-	if err := l.Save(false); !errors.Is(err, ErrChangedOnDisk) {
-		t.Fatalf("want ErrChangedOnDisk, got %v", err)
-	}
-	if err := l.Save(true); err != nil {
-		t.Fatal(err)
-	}
-}
+	It("keeps the query_id of a QNibble 1 query when it is edited", func() {
+		Expect(l.Update(a, main, Node{Name: "A", SQL: "select 1", Type: "t", GraphType: "bar", ValCol: 1})).To(Succeed())
+		Expect(a.QueryID).To(Equal("M-1"))
+	})
 
-func TestBuiltinNotEditable(t *testing.T) {
-	l := Starter()
-	if l.Editable() || !errors.Is(l.Save(false), ErrBuiltin) {
-		t.Fatal("starter must not be editable")
-	}
-	p := filepath.Join(t.TempDir(), "mine.json")
-	if err := l.SaveAs(p); err != nil || !l.Editable() || l.Source != p {
-		t.Fatalf("SaveAs: %v", err)
-	}
-	l2, err := Load(p)
-	if err != nil || l2.Count() != Starter().Count() {
-		t.Fatalf("saved starter: %v", err)
-	}
-}
+	It("deletes a folder with its queries", func() {
+		l.Delete(other)
+		Expect(l.Get("Other")).To(BeNil())
+		Expect(l.Count()).To(Equal(2))
+	})
 
-func TestChangedOnDisk(t *testing.T) {
-	l, p := load(t)
-	if l.ChangedOnDisk() {
-		t.Fatal("fresh load reported as changed")
-	}
-	later := time.Now().Add(time.Minute)
-	os.Chtimes(p, later, later)
-	if !l.ChangedOnDisk() || !l.DiskModTime().Equal(later.Truncate(time.Second)) && l.DiskModTime().IsZero() {
-		t.Fatal("external change not seen")
-	}
-	if err := l.Save(true); err != nil || l.ChangedOnDisk() {
-		t.Fatalf("after own save: %v", err)
-	}
-	if Starter().ChangedOnDisk() {
-		t.Fatal("built-in library has no file")
-	}
-}
+	Context("saving", func() {
+		BeforeEach(func() {
+			Expect(l.Add(nil, NewFolder("Empty"), nil)).To(Succeed())
+			Expect(l.Update(l.Get("Main\x1fB"), other, Node{Name: "B2", SQL: "select 22", GraphType: "pie", ValCol: 1})).To(Succeed())
+			Expect(l.Save(false)).To(Succeed())
+		})
 
-func TestDetailRoundTrip(t *testing.T) {
-	l, p := load(t)
-	a := l.Get("Main\x1fA")
-	upd := *a
-	upd.Detail = &Node{Name: "Rows of {x}", SQL: "select * from t where x = {x}"}
-	if err := l.Update(a, l.Parent(a), upd); err != nil || !a.HasDetail() {
-		t.Fatalf("update: %v", err)
-	}
-	if err := l.Save(false); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(p)
-	if !strings.Contains(string(data), `"detail": {`) {
-		t.Fatalf("detail not written:\n%s", data)
-	}
-	l2, err := Load(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := l2.Get("Main\x1fA").Detail
-	if d == nil || d.Name != "Rows of {x}" || d.SQL != "select * from t where x = {x}" || d.ID() != "" {
-		t.Fatalf("detail after reload: %+v", d)
-	}
-	if l2.Get("Main\x1fA\x1fRows of {x}") != nil {
-		t.Fatal("a detail must not appear in the tree")
-	}
-	// removing the detail
-	upd = *l2.Get("Main\x1fA")
-	upd.Detail = nil
-	l2.Update(l2.Get("Main\x1fA"), l2.Get("Main"), upd)
-	if l2.Get("Main\x1fA").HasDetail() {
-		t.Fatal("detail not removed")
-	}
-}
+		It("keeps the original file as a backup", func() {
+			bak, err := os.ReadFile(p + ".bak")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(bak)).To(Equal(sample))
+		})
+
+		It("reads back the folders, the empty one included", func() {
+			l2, err := Load(p)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(names(l2.Roots)).To(Equal([]string{"Main", "Other", "Empty"}))
+			Expect(l2.IsBranch("Empty")).To(BeTrue())
+			Expect(l2.Get("Empty").Children).To(BeEmpty())
+		})
+
+		It("reads back every field of a query", func() {
+			l2, _ := Load(p)
+			n := l2.Get("Main\x1fA")
+			Expect(n.QueryID).To(Equal("M-1"))
+			Expect(n.Type).To(Equal("t"))
+			Expect(n.Graph()).To(Equal("bar"))
+			Expect(n.ValCol).To(Equal(1))
+		})
+
+		It("reads back the moved query", func() {
+			l2, _ := Load(p)
+			n := l2.Get("Other\x1fB2")
+			Expect(n).NotTo(BeNil())
+			Expect(n.SQL).To(Equal("select 22"))
+			Expect(n.Graph()).To(Equal("pie"))
+		})
+
+		It("refuses to overwrite a change by someone else, unless forced", func() {
+			time.Sleep(20 * time.Millisecond)
+			future := time.Now().Add(time.Minute)
+			Expect(os.Chtimes(p, future, future)).To(Succeed())
+			Expect(l.Save(false)).To(MatchError(ErrChangedOnDisk))
+			Expect(l.Save(true)).To(Succeed())
+		})
+	})
+})
+
+var _ = Describe("The built-in library", func() {
+	It("cannot be edited, but can be saved as a file of your own", func() {
+		l := Starter()
+		Expect(l.Editable()).To(BeFalse())
+		Expect(l.Save(false)).To(MatchError(ErrBuiltin))
+		p := filepath.Join(GinkgoT().TempDir(), "mine.json")
+		Expect(l.SaveAs(p)).To(Succeed())
+		Expect(l.Editable()).To(BeTrue())
+		Expect(l.Source).To(Equal(p))
+		l2, err := Load(p)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(l2.Count()).To(Equal(Starter().Count()))
+	})
+
+	It("has no file that could change", func() {
+		Expect(Starter().ChangedOnDisk()).To(BeFalse())
+	})
+})
+
+var _ = Describe("A change on disk", func() {
+	It("is seen, and is gone again after an own save", func() {
+		l, p := load()
+		Expect(l.ChangedOnDisk()).To(BeFalse(), "a fresh load is not changed")
+		later := time.Now().Add(time.Minute)
+		Expect(os.Chtimes(p, later, later)).To(Succeed())
+		Expect(l.ChangedOnDisk()).To(BeTrue())
+		Expect(l.DiskModTime().IsZero()).To(BeFalse())
+		Expect(l.Save(true)).To(Succeed())
+		Expect(l.ChangedOnDisk()).To(BeFalse())
+	})
+})
+
+var _ = Describe("A detail query", func() {
+	var l *Library
+	var p string
+	BeforeEach(func() {
+		l, p = load()
+		a := l.Get("Main\x1fA")
+		upd := *a
+		upd.Detail = &Node{Name: "Rows of {x}", SQL: "select * from t where x = {x}"}
+		Expect(l.Update(a, l.Parent(a), upd)).To(Succeed())
+		Expect(a.HasDetail()).To(BeTrue())
+		Expect(l.Save(false)).To(Succeed())
+	})
+
+	It("is written to the file", func() {
+		data, err := os.ReadFile(p)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(data)).To(ContainSubstring(`"detail": {`))
+	})
+
+	It("is read back, but not as a node of the tree", func() {
+		l2, err := Load(p)
+		Expect(err).NotTo(HaveOccurred())
+		d := l2.Get("Main\x1fA").Detail
+		Expect(d).NotTo(BeNil())
+		Expect(d.Name).To(Equal("Rows of {x}"))
+		Expect(d.SQL).To(Equal("select * from t where x = {x}"))
+		Expect(d.ID()).To(BeEmpty())
+		Expect(l2.Get("Main\x1fA\x1fRows of {x}")).To(BeNil())
+	})
+
+	It("can be removed", func() {
+		l2, _ := Load(p)
+		upd := *l2.Get("Main\x1fA")
+		upd.Detail = nil
+		Expect(l2.Update(l2.Get("Main\x1fA"), l2.Get("Main"), upd)).To(Succeed())
+		Expect(l2.Get("Main\x1fA").HasDetail()).To(BeFalse())
+	})
+})

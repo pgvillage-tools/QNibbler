@@ -2,9 +2,10 @@ package resultset
 
 import (
 	"bytes"
-	"strings"
-	"testing"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
 func sp(s string) *string { return &s }
@@ -18,70 +19,91 @@ func sample() *Result {
 	return r
 }
 
-func TestCellsAndCSV(t *testing.T) {
-	r := sample()
-	if r.Cell(1, 1) != NullText || !r.IsNull(1, 1) || r.Cell(0, 1) != "10" || r.Cell(9, 9) != "" {
-		t.Fatal("cell access wrong")
-	}
-	var b bytes.Buffer
-	if err := r.WriteCSV(&b); err != nil {
-		t.Fatal(err)
-	}
-	want := "name,value\na,10\n\"b, \"\"c\"\"\",\n,2.5\nd,x\n"
-	if b.String() != want {
-		t.Fatalf("csv:\n%s\nwant:\n%s", b.String(), want)
-	}
-}
+var _ = Describe("Cells", func() {
+	It("shows NULL as NULL, and nothing outside the result", func() {
+		r := sample()
+		Expect(r.Cell(1, 1)).To(Equal(NullText))
+		Expect(r.IsNull(1, 1)).To(BeTrue())
+		Expect(r.Cell(0, 1)).To(Equal("10"))
+		Expect(r.Cell(9, 9)).To(BeEmpty())
+	})
 
-func TestSeries(t *testing.T) {
-	r := sample()
-	labels, values, err := r.Series(0, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(labels, "|") != "a|(null)" || len(values) != 2 || values[1] != 2.5 {
-		t.Fatalf("got %v %v", labels, values)
-	}
-	if _, _, err := r.Series(0, 5); err == nil {
-		t.Fatal("expected error for missing column")
-	}
-	if _, _, err := r.Series(1, 0); err == nil {
-		t.Fatal("expected error for non-numeric column")
-	}
-}
+	It("writes CSV with quotes where needed", func() {
+		var b bytes.Buffer
+		Expect(sample().WriteCSV(&b)).To(Succeed())
+		Expect(b.String()).To(Equal("name,value\na,10\n\"b, \"\"c\"\"\",\n,2.5\nd,x\n"))
+	})
+})
 
-func TestSummaryAndFormat(t *testing.T) {
-	r := sample()
-	r.TotalRows = 1200
-	r.Duration = 34 * time.Millisecond
-	if got := r.Summary(); got != "Showing 4 of 1,200 rows (row limit) in 34 ms" {
-		t.Fatalf("got %q", got)
-	}
-	if got := (&Result{Tag: "UPDATE 3", Duration: 2 * time.Second}).Summary(); got != "UPDATE 3 in 2.00 s" {
-		t.Fatalf("got %q", got)
-	}
-	if Thousands(-1234567) != "-1,234,567" || Thousands(999) != "999" {
-		t.Fatal("thousands")
-	}
-	if r.NumericColumn(1) { // has "x"
-		t.Fatal("column 1 is not numeric")
-	}
-	if v, ok := ParseNumber(" 99.5% "); !ok || v != 99.5 {
-		t.Fatal("ParseNumber")
-	}
-}
+var _ = Describe("Series for a chart", func() {
+	It("takes the rows with a number, NULL labels as (null)", func() {
+		labels, values, err := sample().Series(0, 1)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(labels).To(Equal([]string{"a", "(null)"}))
+		Expect(values).To(Equal([]float64{10, 2.5}))
+	})
 
-func TestSortBy(t *testing.T) {
-	r := &Result{Columns: []string{"name", "n"}}
-	for _, v := range [][2]*string{{sp("b"), sp("10")}, {sp("A"), sp("9")}, {nil, sp("100")}, {sp("c"), nil}} {
-		r.AddRow([]*string{v[0], v[1]})
-	}
-	r.SortBy(1, false) // numeric: 9, 10, 100, NULL
-	if r.Cell(0, 1) != "9" || r.Cell(2, 1) != "100" || !r.IsNull(3, 1) || r.Cell(3, 0) != "c" {
-		t.Fatalf("numeric sort: %v", r.Rows)
-	}
-	r.SortBy(0, true) // text desc, NULL last: c, b, A, NULL
-	if r.Cell(0, 0) != "c" || r.Cell(2, 0) != "A" || !r.IsNull(3, 0) || r.Cell(3, 1) != "100" {
-		t.Fatalf("text sort: %v", r.Rows)
-	}
-}
+	It("refuses a column that is not there", func() {
+		_, _, err := sample().Series(0, 5)
+		Expect(err).To(HaveOccurred())
+	})
+
+	It("refuses a column without numbers", func() {
+		_, _, err := sample().Series(1, 0)
+		Expect(err).To(HaveOccurred())
+	})
+})
+
+var _ = Describe("Summary and number formats", func() {
+	It("says how many rows were shown of how many, and how long it took", func() {
+		r := sample()
+		r.TotalRows = 1200
+		r.Duration = 34 * time.Millisecond
+		Expect(r.Summary()).To(Equal("Showing 4 of 1,200 rows (row limit) in 34 ms"))
+	})
+
+	It("gives the command tag for a statement without rows", func() {
+		Expect((&Result{Tag: "UPDATE 3", Duration: 2 * time.Second}).Summary()).To(Equal("UPDATE 3 in 2.00 s"))
+	})
+
+	It("writes thousands with commas", func() {
+		Expect(Thousands(-1234567)).To(Equal("-1,234,567"))
+		Expect(Thousands(999)).To(Equal("999"))
+	})
+
+	It("sees a column with text in it as not numeric", func() {
+		Expect(sample().NumericColumn(1)).To(BeFalse())
+	})
+
+	It("reads a number with spaces and a percent sign", func() {
+		v, ok := ParseNumber(" 99.5% ")
+		Expect(ok).To(BeTrue())
+		Expect(v).To(BeNumerically("==", 99.5))
+	})
+})
+
+var _ = Describe("Sorting", func() {
+	var r *Result
+	BeforeEach(func() {
+		r = &Result{Columns: []string{"name", "n"}}
+		for _, v := range [][2]*string{{sp("b"), sp("10")}, {sp("A"), sp("9")}, {nil, sp("100")}, {sp("c"), nil}} {
+			r.AddRow([]*string{v[0], v[1]})
+		}
+	})
+
+	It("sorts numbers as numbers, NULL last", func() {
+		r.SortBy(1, false) // 9, 10, 100, NULL
+		Expect(r.Cell(0, 1)).To(Equal("9"))
+		Expect(r.Cell(2, 1)).To(Equal("100"))
+		Expect(r.IsNull(3, 1)).To(BeTrue())
+		Expect(r.Cell(3, 0)).To(Equal("c"))
+	})
+
+	It("sorts text descending without regard to case, NULL last", func() {
+		r.SortBy(0, true) // c, b, A, NULL
+		Expect(r.Cell(0, 0)).To(Equal("c"))
+		Expect(r.Cell(2, 0)).To(Equal("A"))
+		Expect(r.IsNull(3, 0)).To(BeTrue())
+		Expect(r.Cell(3, 1)).To(Equal("100"))
+	})
+})

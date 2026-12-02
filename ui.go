@@ -345,7 +345,7 @@ func (u *appUI) shutdown() {
 func (u *appUI) loadSettings() {
 	path, err := config.Path()
 	if err != nil {
-		u.cfg = config.Default()
+		u.cfg = config.Defaults()
 		return
 	}
 	u.cfgPath = path

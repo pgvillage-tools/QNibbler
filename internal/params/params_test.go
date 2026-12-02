@@ -1,8 +1,8 @@
 package params
 
 import (
-	"strings"
-	"testing"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
 var row = Row{
@@ -11,57 +11,66 @@ var row = Row{
 	Nulls:   []bool{false, false, false, false, true, false},
 }
 
-func TestFill(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"select * from pg_tables where tableowner = {usename}",
-			"select * from pg_tables where tableowner = 'robert'"},
-		{"select relname from pg_class where relowner = {oid}",
-			"select relname from pg_class where relowner = '16384'"},
-		{"select count(*) from {schemaname:ident}.{tablename:ident}",
-			`select count(*) from "Sales"."Order ""items"""`},
-		{"select {note} is null", "select NULL is null"},
-		{"select {MIXED}, {mixed}", "select 'x', 'x'"},
-		// left alone: literals, quoted identifiers, comments, dollar quotes, non-names
-		{"select '{usename}', \"{usename}\" -- {usename}\n, {usename}",
-			"select '{usename}', \"{usename}\" -- {usename}\n, 'robert'"},
-		{"select /* {oid} /* nested {oid} */ */ {oid}", "select /* {oid} /* nested {oid} */ */ '16384'"},
-		{"select $$ {oid} $$, $q$ {oid} $q$, {oid}", "select $$ {oid} $$, $q$ {oid} $q$, '16384'"},
-		{"select '{1,2}'::int[], array[1] @> '{1}', { oid }", "select '{1,2}'::int[], array[1] @> '{1}', { oid }"},
-		{"select e'it\\'s {oid}', {oid}", "select e'it\\'s {oid}', '16384'"},
-	}
-	for _, c := range cases {
-		got, err := Fill(c.in, row)
-		if err != nil || got != c.want {
-			t.Errorf("Fill(%q)\n got  %q (%v)\n want %q", c.in, got, err, c.want)
-		}
-	}
-}
+var _ = Describe("Fill", func() {
+	DescribeTable("puts the values of the row in the SQL",
+		func(in, want string) {
+			got, err := Fill(in, row)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal(want))
+		},
+		Entry("a text value as a literal",
+			"select * from pg_tables where tableowner = {usename}",
+			"select * from pg_tables where tableowner = 'robert'"),
+		Entry("a number as a literal too",
+			"select relname from pg_class where relowner = {oid}",
+			"select relname from pg_class where relowner = '16384'"),
+		Entry("names as quoted identifiers",
+			"select count(*) from {schemaname:ident}.{tablename:ident}",
+			`select count(*) from "Sales"."Order ""items"""`),
+		Entry("NULL as NULL", "select {note} is null", "select NULL is null"),
+		Entry("names in any case", "select {MIXED}, {mixed}", "select 'x', 'x'"),
+		Entry("not in literals, quoted identifiers or comments",
+			"select '{usename}', \"{usename}\" -- {usename}\n, {usename}",
+			"select '{usename}', \"{usename}\" -- {usename}\n, 'robert'"),
+		Entry("not in nested block comments",
+			"select /* {oid} /* nested {oid} */ */ {oid}", "select /* {oid} /* nested {oid} */ */ '16384'"),
+		Entry("not in dollar quotes",
+			"select $$ {oid} $$, $q$ {oid} $q$, {oid}", "select $$ {oid} $$, $q$ {oid} $q$, '16384'"),
+		Entry("not in arrays or braces that are no name",
+			"select '{1,2}'::int[], array[1] @> '{1}', { oid }", "select '{1,2}'::int[], array[1] @> '{1}', { oid }"),
+		Entry("not in an escape string",
+			"select e'it\\'s {oid}', {oid}", "select e'it\\'s {oid}', '16384'"),
+	)
 
-func TestFillInjectionIsQuoted(t *testing.T) {
-	evil := Row{Columns: []string{"v"}, Values: []string{"x'; drop table t; --"}}
-	got, err := Fill("select * from t where c = {v}", evil)
-	if err != nil || got != "select * from t where c = 'x''; drop table t; --'" {
-		t.Fatalf("got %q %v", got, err)
-	}
-}
+	It("quotes a value with a quote in it, so it cannot break out", func() {
+		evil := Row{Columns: []string{"v"}, Values: []string{"x'; drop table t; --"}}
+		got, err := Fill("select * from t where c = {v}", evil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got).To(Equal("select * from t where c = 'x''; drop table t; --'"))
+	})
 
-func TestFillErrors(t *testing.T) {
-	for _, in := range []string{"select {nope}", "select {note:ident}", "select {oid:raw}"} {
-		if _, err := Fill(in, row); err == nil {
-			t.Errorf("Fill(%q) should fail", in)
-		}
-	}
-	_, err := Fill("select {nope}", row)
-	if !strings.Contains(err.Error(), "usename") {
-		t.Errorf("error should list the columns: %v", err)
-	}
-}
+	DescribeTable("refuses",
+		func(in string) {
+			_, err := Fill(in, row)
+			Expect(err).To(HaveOccurred())
+		},
+		Entry("an unknown column", "select {nope}"),
+		Entry("NULL as an identifier", "select {note:ident}"),
+		Entry("an unknown kind", "select {oid:raw}"),
+	)
 
-func TestTextAndNames(t *testing.T) {
-	if got := Text("Tables of {usename} ({oid}), {note}, {unknown}", row); got != "Tables of robert (16384), NULL, {unknown}" {
-		t.Fatalf("Text: %q", got)
-	}
-	if got := strings.Join(Names("select {a}, {b:ident}, '{c}', {a}"), ","); got != "a,b" {
-		t.Fatalf("Names: %q", got)
-	}
-}
+	It("lists the columns of the row when a name is unknown", func() {
+		_, err := Fill("select {nope}", row)
+		Expect(err).To(MatchError(ContainSubstring("usename")))
+	})
+})
+
+var _ = Describe("Text and Names", func() {
+	It("fills a title, leaving unknown names", func() {
+		Expect(Text("Tables of {usename} ({oid}), {note}, {unknown}", row)).To(Equal("Tables of robert (16384), NULL, {unknown}"))
+	})
+
+	It("lists the names in the SQL once each, not those in literals", func() {
+		Expect(Names("select {a}, {b:ident}, '{c}', {a}")).To(Equal([]string{"a", "b"}))
+	})
+})

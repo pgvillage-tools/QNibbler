@@ -2,37 +2,37 @@ package main
 
 import (
 	"strings"
-	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"QNibbler/internal/resultset"
 )
 
-func TestPidColumn(t *testing.T) {
-	cases := map[string]int{
-		"pid,usename":                0,
-		"usename,PID":                1,
-		"blocked_pid,blocked_by":     0,
-		"blocked_pid,pid":            1, // pid wins over blocked_pid
-		"datname,sessions":           -1,
-		"application_pid_note,state": -1,
-	}
-	for cols, want := range cases {
-		r := &resultset.Result{Columns: strings.Split(cols, ",")}
-		if got := pidColumn(r); got != want {
-			t.Errorf("pidColumn(%s) = %d, want %d", cols, got, want)
-		}
-	}
-	if pidColumn(nil) != -1 {
-		t.Error("nil result")
-	}
-}
+var _ = Describe("The pid column of a result", func() {
+	DescribeTable("is found",
+		func(cols string, want int) {
+			Expect(pidColumn(&resultset.Result{Columns: strings.Split(cols, ",")})).To(Equal(want))
+		},
+		Entry("first", "pid,usename", 0),
+		Entry("in capitals", "usename,PID", 1),
+		Entry("as blocked_pid", "blocked_pid,blocked_by", 0),
+		Entry("pid wins over blocked_pid", "blocked_pid,pid", 1),
+		Entry("not when there is none", "datname,sessions", -1),
+		Entry("not inside another name", "application_pid_note,state", -1),
+	)
 
-func TestSessionDescribe(t *testing.T) {
-	s := &sessionPick{pid: 4242, user: "app", db: "shop", state: "active", query: "select *\n  from orders"}
-	got := s.describe()
-	for _, want := range []string{"pid 4242", "user app", "database shop", "state active", "select * from orders"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("describe misses %q:\n%s", want, got)
+	It("is not found without a result", func() {
+		Expect(pidColumn(nil)).To(Equal(-1))
+	})
+})
+
+var _ = Describe("The confirmation for Cancel and Terminate", func() {
+	It("describes the session, with the query on one line", func() {
+		s := &sessionPick{pid: 4242, user: "app", db: "shop", state: "active", query: "select *\n  from orders"}
+		got := s.describe()
+		for _, want := range []string{"pid 4242", "user app", "database shop", "state active", "select * from orders"} {
+			Expect(got).To(ContainSubstring(want))
 		}
-	}
-}
+	})
+})

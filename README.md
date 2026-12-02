@@ -122,7 +122,7 @@ tools on a Mac).
 ```sh
 cd QNibbler
 go mod tidy          # fetches/updates the modules and go.sum
-go test ./...        # the core has unit tests
+go test ./...        # all specs (Ginkgo), see Tests below
 go build -o QNibbler .
 ./QNibbler
 ```
@@ -133,6 +133,54 @@ Installable packages for macOS, Windows and Linux, as for pgdemo:
 bash build/package.sh            # version from build/VERSION, all targets
 bash build/package.sh 2.0.0 mac  # one target
 ```
+
+## Tests
+
+The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers
+(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 457 specs in 18 packages;
+they need no database and no screen, and run in about a second:
+
+```sh
+go test ./...        # all specs
+ginkgo -r -v         # the same, one line per spec (go install github.com/onsi/ginkgo/v2/ginkgo@latest;
+                     # add $(go env GOPATH)/bin to PATH)
+DUMP=1 ginkgo -v ./internal/plan     # also prints the test plans as the Explain tab shows them
+```
+
+Every package has a `<package>_suite_test.go` that hooks Ginkgo into `go test`. In
+`internal/report` Ginkgo is imported as `g`, because its `Report` type would clash
+with the package's own `Report`.
+
+Writing specs (lessons from pgdemo and this conversion):
+
+- A package-level name that Ginkgo or Gomega also exports (`Describe`, `Report`,
+  `Label`, `Entry`, `Default` …) clashes with the dot imports: rename it, or import
+  Ginkgo under a short name in that package.
+- No `HaveKey` or `ContainElement` on a large collection inside a loop: they walk the
+  whole collection every time. Build a set and check its size, or look up directly.
+- An untyped constant in an `Entry` becomes an `int`: write `uint32(oidBool)` when the
+  spec function takes a `uint32`.
+
+| Package | Specs | What they check |
+|---|---|---|
+| QNibbler (main) | 20 | result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation |
+| `internal/chart` | 32 | axis scales and ticks; number formats; pie slices and the donut; the heatmap grid (order, numeric sort, empty cells, sums, limits), its colour and text colour; the colour names |
+| `internal/config` | 6 | a QNibble 1 settings file, the defaults, no password written, the copy from the old app folder |
+| `internal/connlist` | 11 | saved connections: names, find by place, replace, colours, the file without password and with its rights |
+| `internal/datadir` | 13 | the shared data folder per system, the order of finding it, the fallback with a warning, copying, moving over from QNibble 1 |
+| `internal/eggs` | 17 | `pg_stat_coffee` recognised and not recognised, and its result |
+| `internal/locktree` | 16 | a real lock chain (root, waiters, order, summary, labels, detail), a deadlock, locks in plain words |
+| `internal/nibbler` | 6 | every frame and mood at the right size, the meal, the moods' durations |
+| `internal/params` | 17 | `{name}` parameters: literals, identifiers, NULL, not in literals/comments/dollar quotes, injection quoted, errors |
+| `internal/pg` | 9 | booleans in cells, the quoted connection string, the password hidden |
+| `internal/plan` | 18 | estimated, analyzed, nested and disk-sort plans: shares, findings, advice; parse errors; filter columns (1 spec only prints, with `DUMP=1`) |
+| `internal/pulse` | 19 | rates between samples, tile levels, a standby, the history, number formats, every tile opens a built-in query |
+| `internal/querylib` | 33 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library, QNibble 1 files, finding a query, heatmap fields |
+| `internal/report` | 21 | the default checks, rules (thresholds, text, rows, t/f), a full run with a fake database, the HTML (escaped), a cancelled run, check definitions |
+| `internal/resultset` | 30 | cells and CSV, chart series, summaries, sorting, TSV/JSON/Excel export, Excel column names, a subset |
+| `internal/sqlfmt` | 115 | every shipped query (built-in library and health checks) formats the same twice; layout; literals and comments kept; odd input; `Same`; SELECT column names; `$1` parameters |
+| `internal/sqlguard` | 38 | read or write for 35 statements (comments, literals, dollar quotes, side-effect functions); statement counting |
+| `internal/treemap` | 36 | squarified layout (areas, no overlap, inside, square enough); grouping and the smaller tables; colours by dead rows; words; the schema selector; the table panel |
 
 ## Using the window
 
@@ -353,8 +401,8 @@ CHANGELOG.md                what changed per version
 TODO.md                     ideas agreed for later, and ideas decided against
 ```
 
-Everything under `internal/` except `pg` uses only the Go standard library and
-has unit tests (`go test ./...`).
+Everything under `internal/` except `pg` uses only the Go standard library; every
+package has Ginkgo specs (see Tests).
 
 ---
 Nibble-IT · www.nibble-it.nl · code with love by Robert de Laat

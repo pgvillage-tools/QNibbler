@@ -73,8 +73,8 @@ const (
 	DefaultStatementTimeout = 120
 )
 
-// Default returns the settings of a first start.
-func Default() Config {
+// Defaults returns the settings of a first start.
+func Defaults() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
 		DefaultReport:           filepath.Join(home, "QNibbler-report.html"),
@@ -92,7 +92,7 @@ func (c *Config) SetAutoRun(on bool) { c.AutoRun = &on }
 
 // normalise fills in missing or impossible values.
 func (c *Config) normalise() {
-	d := Default()
+	d := Defaults()
 	if c.DefaultReport == "" {
 		c.DefaultReport = d.DefaultReport
 	}
@@ -141,14 +141,14 @@ func pathIn(base string) (string, error) {
 func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Default(), nil
+		return Defaults(), nil
 	}
 	if err != nil {
-		return Default(), err
+		return Defaults(), err
 	}
-	c := Default()
+	c := Defaults()
 	if err := json.Unmarshal(data, &c); err != nil {
-		return Default(), fmt.Errorf("settings file %s is not valid JSON: %w", path, err)
+		return Defaults(), fmt.Errorf("settings file %s is not valid JSON: %w", path, err)
 	}
 	c.normalise()
 	return c, nil

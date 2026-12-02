@@ -2,39 +2,49 @@ package nibbler
 
 import (
 	"image/color"
-	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
-func TestFrames(t *testing.T) {
-	ink := color.Black
-	for f := 0; f <= int(Loop*30); f++ {
-		img := Frame(float64(f)/30, ink)
-		if b := img.Bounds(); b.Dx() != Width || b.Dy() != Height {
-			t.Fatalf("frame %d: size %v", f, b)
+var _ = Describe("The About animation", func() {
+	It("draws every frame of the loop at the same size", func() {
+		for f := 0; f <= int(Loop*30); f++ {
+			b := Frame(float64(f)/30, color.Black).Bounds()
+			Expect(b.Dx()).To(Equal(Width), "frame %d", f)
+			Expect(b.Dy()).To(Equal(Height), "frame %d", f)
 		}
-	}
-	// at the start the whole byte is there; after the meal four bits are gone
-	if s := at(0); s.eaten != 0 {
-		t.Errorf("start: %d bits eaten", s.eaten)
-	}
-	if s := at(eatEnd + 0.1); s.eaten != 4 || s.heart < 0 {
-		t.Errorf("after eating: %+v", s)
-	}
-	if s := at(Loop - 0.01); s.fade < 0.99 {
-		t.Errorf("end of loop: bits not back (%v)", s.fade)
-	}
-}
+	})
 
-func TestMascot(t *testing.T) {
-	for _, m := range []Mood{Idle, Busy, Hop, Shock, Jump} {
-		for k := 0; k < 60; k++ {
-			img := Mascot(m, float64(k)/30)
-			if b := img.Bounds(); b.Dx() != MascotWidth || b.Dy() != MascotHeight {
-				t.Fatalf("mood %d: size %v", m, b)
+	It("starts with the whole byte", func() {
+		Expect(at(0).eaten).To(Equal(0))
+	})
+
+	It("has eaten four bits after the meal, with a heart", func() {
+		s := at(eatEnd + 0.1)
+		Expect(s.eaten).To(Equal(4))
+		Expect(s.heart).To(BeNumerically(">=", 0))
+	})
+
+	It("has the bits back at the end of the loop", func() {
+		Expect(at(Loop - 0.01).fade).To(BeNumerically(">=", 0.99))
+	})
+})
+
+var _ = Describe("The status bar mascot", func() {
+	It("draws every mood at the same size", func() {
+		for _, m := range []Mood{Idle, Busy, Hop, Shock, Jump} {
+			for k := 0; k < 60; k++ {
+				b := Mascot(m, float64(k)/30).Bounds()
+				Expect(b.Dx()).To(Equal(MascotWidth), "mood %d", m)
+				Expect(b.Dy()).To(Equal(MascotHeight), "mood %d", m)
 			}
 		}
-	}
-	if Idle.Duration() != 0 || Busy.Duration() != 0 || Shock.Duration() <= 0 {
-		t.Error("durations")
-	}
-}
+	})
+
+	It("keeps Idle and Busy going, and plays Shock once", func() {
+		Expect(Idle.Duration()).To(BeZero())
+		Expect(Busy.Duration()).To(BeZero())
+		Expect(Shock.Duration()).To(BeNumerically(">", 0))
+	})
+})

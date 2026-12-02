@@ -1,67 +1,71 @@
 package main
 
 import (
-	"testing"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"QNibbler/internal/resultset"
 )
 
-func TestFilterCond(t *testing.T) {
-	r := &resultset.Result{Columns: []string{"state", "pid"}}
-	s := func(v string) *string { return &v }
-	r.AddRow([]*string{s("active"), s("1")})
-	r.AddRow([]*string{s("idle"), s("2")})
-	r.AddRow([]*string{nil, s("3")})
-	count := func(c filterCond) (n int) {
-		for i := range r.Rows {
-			if c.match(r, i) {
-				n++
-			}
+func sp(v string) *string { return &v }
+
+// matching counts the rows of r that keep matches.
+func matching(r *resultset.Result, keep func(*resultset.Result, int) bool) (n int) {
+	for i := range r.Rows {
+		if keep(r, i) {
+			n++
 		}
-		return
 	}
+	return
+}
+
+var _ = Describe("A filter condition", func() {
+	r := &resultset.Result{Columns: []string{"state", "pid"}}
+	r.AddRow([]*string{sp("active"), sp("1")})
+	r.AddRow([]*string{sp("idle"), sp("2")})
+	r.AddRow([]*string{nil, sp("3")})
+
 	only := filterCond{col: 0, name: "state", value: "active"}
 	hide := filterCond{col: 0, name: "state", value: "active", exclude: true}
 	null := filterCond{col: 0, name: "state", null: true}
 	notNull := filterCond{col: 0, name: "state", null: true, exclude: true}
-	if count(only) != 1 || count(hide) != 2 || count(null) != 1 || count(notNull) != 2 {
-		t.Errorf("counts %d %d %d %d", count(only), count(hide), count(null), count(notNull))
-	}
-	if c := (filterCond{col: 0, name: "state", value: "active", off: true}); c.label() != "state = active" {
-		t.Errorf("label of a switched-off condition: %q", c.label())
-	}
-	for c, want := range map[filterCond]string{only: "state = active", hide: "state ≠ active", null: "state is NULL", notNull: "state is not NULL"} {
-		if c.label() != want {
-			t.Errorf("label %q, want %q", c.label(), want)
-		}
-	}
-}
 
-func TestCondsMatcherOrWithinColumn(t *testing.T) {
+	DescribeTable("keeps the right rows",
+		func(c filterCond, want int) { Expect(matching(r, c.match)).To(Equal(want)) },
+		Entry("only this value", only, 1),
+		Entry("hide this value", hide, 2),
+		Entry("only NULL", null, 1),
+		Entry("hide NULL", notNull, 2),
+	)
+
+	DescribeTable("has a label",
+		func(c filterCond, want string) { Expect(c.label()).To(Equal(want)) },
+		Entry("only this value", only, "state = active"),
+		Entry("hide this value", hide, "state ≠ active"),
+		Entry("only NULL", null, "state is NULL"),
+		Entry("hide NULL", notNull, "state is not NULL"),
+		Entry("switched off", filterCond{col: 0, name: "state", value: "active", off: true}, "state = active"),
+	)
+})
+
+var _ = Describe("Several filter conditions", func() {
 	r := &resultset.Result{Columns: []string{"type", "auth_method"}}
-	s := func(v string) *string { return &v }
 	for _, row := range [][2]string{{"local", "peer"}, {"host", "scram"}, {"local", "trust"}, {"host", "trust"}} {
-		r.AddRow([]*string{s(row[0]), s(row[1])})
-	}
-	count := func(conds ...filterCond) (n int) {
-		keep := condsMatcher(conds)
-		for i := range r.Rows {
-			if keep(r, i) {
-				n++
-			}
-		}
-		return
+		r.AddRow([]*string{sp(row[0]), sp(row[1])})
 	}
 	trust := filterCond{col: 1, name: "auth_method", value: "trust"}
 	peer := filterCond{col: 1, name: "auth_method", value: "peer"}
 	local := filterCond{col: 0, name: "type", value: "local"}
-	if n := count(trust, peer); n != 3 {
-		t.Errorf("trust or peer: %d rows, want 3", n)
-	}
-	if n := count(trust, peer, local); n != 2 {
-		t.Errorf("(trust or peer) and local: %d rows, want 2", n)
-	}
-	if n := count(); n != 4 {
-		t.Errorf("no conditions: %d rows, want 4", n)
-	}
-}
+
+	It("on one column keep a row that matches any of them", func() {
+		Expect(matching(r, condsMatcher([]filterCond{trust, peer}))).To(Equal(3))
+	})
+
+	It("on different columns keep a row that matches all columns", func() {
+		Expect(matching(r, condsMatcher([]filterCond{trust, peer, local}))).To(Equal(2))
+	})
+
+	It("keep every row when there are none", func() {
+		Expect(matching(r, condsMatcher(nil))).To(Equal(4))
+	})
+})

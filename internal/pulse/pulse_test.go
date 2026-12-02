@@ -2,9 +2,10 @@ package pulse
 
 import (
 	"math"
-	"strings"
-	"testing"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"QNibbler/internal/resultset"
 )
@@ -36,102 +37,136 @@ func base() map[string]*string {
 	}
 }
 
-func TestComputeRates(t *testing.T) {
+func sample(v map[string]*string, at time.Time) Sample {
+	smp, err := ParseSample(row(v), at)
+	Expect(err).NotTo(HaveOccurred())
+	return smp
+}
+
+var _ = Describe("Rates between two samples", func() {
 	t0 := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
-	a, err := ParseSample(row(base()), t0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := Compute(nil, a)
-	if first.Has[Transactions] || !first.Has[Connections] || first.Has[Replication] {
-		t.Errorf("first point: %+v", first.Has)
-	}
-	if big, _, _ := Show(Transactions, first); big != "…" {
-		t.Errorf("rate before the second sample: %q", big)
-	}
-	v := base()
-	v["commits"], v["rollbacks"] = s("1200"), s("14")           // +200 +4 in 2 s
-	v["blks_hit"], v["blks_read"] = s("11880"), s("120")        // +1980 hit, +20 read
-	v["rows_written"], v["wal_bytes"] = s("2400"), s("3097152") // +400 rows, +2 MiB
-	v["deadlocks"] = s("1")
-	b, _ := ParseSample(row(v), t0.Add(2*time.Second))
-	p := Compute(&a, b)
-	if p.V[Transactions] != [2]float64{102, 2} {
-		t.Errorf("transactions/s: %v", p.V[Transactions])
-	}
-	if math.Abs(p.V[CacheHit][0]-99.0) > 1e-9 || p.V[CacheHit][1] != 2000 {
-		t.Errorf("cache hit: %v", p.V[CacheHit])
-	}
-	if p.V[Rows][1] != 200 || math.Abs(p.V[WALRate][0]-1048576) > 1 {
-		t.Errorf("rows %v wal %v", p.V[Rows], p.V[WALRate])
-	}
-	if big, _, _ := Show(WALRate, p); big != "1.0 MB/s" {
-		t.Errorf("wal text: %q", big)
-	}
-	if _, _, lvl := Show(TempDeadlocks, p); lvl != Warn {
-		t.Error("a deadlock must warn")
-	}
-	// a counter reset (stats reset) gives 0, not a negative rate
-	v["commits"] = s("5")
-	c, _ := ParseSample(row(v), t0.Add(4*time.Second))
-	if q := Compute(&b, c); q.V[Transactions][0] < 0 {
-		t.Errorf("negative rate after a reset: %v", q.V[Transactions])
-	}
-}
+	var a, b Sample
+	var v map[string]*string
+	BeforeEach(func() {
+		a = sample(base(), t0)
+		v = base()
+		v["commits"], v["rollbacks"] = s("1200"), s("14")           // +200 +4 in 2 s
+		v["blks_hit"], v["blks_read"] = s("11880"), s("120")        // +1980 hit, +20 read
+		v["rows_written"], v["wal_bytes"] = s("2400"), s("3097152") // +400 rows, +2 MiB
+		v["deadlocks"] = s("1")
+		b = sample(v, t0.Add(2*time.Second))
+	})
 
-func TestLevels(t *testing.T) {
-	v := base()
-	v["conns"], v["waiting_locks"], v["longest_secs"], v["longest_pid"] = s("97"), s("3"), s("4000"), s("4711")
-	a, _ := ParseSample(row(v), time.Now())
-	p := Compute(nil, a)
-	for tile, want := range map[int]Level{Connections: Crit, Locks: Warn, Longest: Crit} {
-		if _, _, lvl := Show(tile, p); lvl != want {
-			t.Errorf("tile %s: level %d, want %d", Tiles[tile].Title, lvl, want)
+	It("has no rates at the first point, but does have the current values", func() {
+		first := Compute(nil, a)
+		Expect(first.Has[Transactions]).To(BeFalse())
+		Expect(first.Has[Connections]).To(BeTrue())
+		Expect(first.Has[Replication]).To(BeFalse())
+		big, _, _ := Show(Transactions, first)
+		Expect(big).To(Equal("…"))
+	})
+
+	It("computes commits and rollbacks per second", func() {
+		Expect(Compute(&a, b).V[Transactions]).To(Equal([2]float64{102, 2}))
+	})
+
+	It("computes the cache hit ratio of the interval", func() {
+		p := Compute(&a, b)
+		Expect(p.V[CacheHit][0]).To(BeNumerically("~", 99.0, 1e-9))
+		Expect(p.V[CacheHit][1]).To(BeNumerically("==", 2000))
+	})
+
+	It("computes rows written and WAL per second", func() {
+		p := Compute(&a, b)
+		Expect(p.V[Rows][1]).To(BeNumerically("==", 200))
+		Expect(p.V[WALRate][0]).To(BeNumerically("~", 1048576, 1))
+		big, _, _ := Show(WALRate, p)
+		Expect(big).To(Equal("1.0 MB/s"))
+	})
+
+	It("warns about a deadlock", func() {
+		_, _, lvl := Show(TempDeadlocks, Compute(&a, b))
+		Expect(lvl).To(Equal(Warn))
+	})
+
+	It("gives 0, not a negative rate, after a statistics reset", func() {
+		v["commits"] = s("5")
+		c := sample(v, t0.Add(4*time.Second))
+		Expect(Compute(&b, c).V[Transactions][0]).To(BeNumerically(">=", 0))
+	})
+})
+
+var _ = Describe("Tile levels", func() {
+	It("colours connections, locks and the longest query", func() {
+		v := base()
+		v["conns"], v["waiting_locks"], v["longest_secs"], v["longest_pid"] = s("97"), s("3"), s("4000"), s("4711")
+		p := Compute(nil, sample(v, time.Now()))
+		for tile, want := range map[int]Level{Connections: Crit, Locks: Warn, Longest: Crit} {
+			_, _, lvl := Show(tile, p)
+			Expect(lvl).To(Equal(want), "tile %s", Tiles[tile].Title)
 		}
-	}
-	if big, detail, _ := Show(Longest, p); big != "1 h 06 m" || !strings.Contains(detail, "4711") {
-		t.Errorf("longest: %q %q", big, detail)
-	}
-	// a standby: no WAL of its own, the lag is its own delay
-	v = base()
-	v["standby"], v["wal_bytes"], v["lag_secs"] = s("true"), nil, s("0.4")
-	b, _ := ParseSample(row(v), time.Now())
-	q := Compute(&b, b)
-	if big, detail, _ := Show(WALRate, q); big != "–" || !strings.Contains(detail, "standby") {
-		t.Errorf("standby wal: %q %q", big, detail)
-	}
-	if big, _, lvl := Show(Replication, q); big != "0.4 s" || lvl != Normal {
-		t.Errorf("standby lag: %q %d", big, lvl)
-	}
-}
+		big, detail, _ := Show(Longest, p)
+		Expect(big).To(Equal("1 h 06 m"))
+		Expect(detail).To(ContainSubstring("4711"))
+	})
 
-func TestHistory(t *testing.T) {
-	h := &History{Keep: 10 * time.Second}
-	t0 := time.Now()
-	for i := 0; i < 20; i++ {
-		p := Point{At: t0.Add(time.Duration(i) * time.Second)}
-		p.V[Connections][0], p.Has[Connections] = float64(i), true
-		h.Add(p)
-	}
-	if len(h.Points) != 11 || h.Points[0].V[Connections][0] != 9 {
-		t.Errorf("kept %d points, first %v", len(h.Points), h.Points[0].V[Connections][0])
-	}
-	if s := h.Series(Replication, 0); !math.IsNaN(s[0]) {
-		t.Error("no value must be NaN")
-	}
-	h.Keep = 5 * time.Second
-	h.Trim()
-	if len(h.Points) != 6 {
-		t.Errorf("after shortening: %d points", len(h.Points))
-	}
-}
+	Context("on a standby", func() {
+		var q Point
+		BeforeEach(func() {
+			v := base()
+			v["standby"], v["wal_bytes"], v["lag_secs"] = s("true"), nil, s("0.4")
+			b := sample(v, time.Now())
+			q = Compute(&b, b)
+		})
 
-func TestFormats(t *testing.T) {
-	cases := map[string]string{Count(1234567): "1,234,567", PerSecond(0.44): "0.4", PerSecond(2500000): "2.5M",
-		Bytes(1536): "1.5 kB", Duration(75): "1 m 15 s", Duration(4000): "1 h 06 m"}
-	for got, want := range cases {
-		if got != want {
-			t.Errorf("got %q, want %q", got, want)
+		It("shows no WAL of its own", func() {
+			big, detail, _ := Show(WALRate, q)
+			Expect(big).To(Equal("–"))
+			Expect(detail).To(ContainSubstring("standby"))
+		})
+
+		It("shows its own delay as the lag", func() {
+			big, _, lvl := Show(Replication, q)
+			Expect(big).To(Equal("0.4 s"))
+			Expect(lvl).To(Equal(Normal))
+		})
+	})
+})
+
+var _ = Describe("History", func() {
+	var h *History
+	BeforeEach(func() {
+		h = &History{Keep: 10 * time.Second}
+		t0 := time.Now()
+		for i := 0; i < 20; i++ {
+			p := Point{At: t0.Add(time.Duration(i) * time.Second)}
+			p.V[Connections][0], p.Has[Connections] = float64(i), true
+			h.Add(p)
 		}
-	}
-}
+	})
+
+	It("keeps only the points of the chosen time", func() {
+		Expect(h.Points).To(HaveLen(11))
+		Expect(h.Points[0].V[Connections][0]).To(BeNumerically("==", 9))
+	})
+
+	It("gives NaN where there is no value", func() {
+		Expect(math.IsNaN(h.Series(Replication, 0)[0])).To(BeTrue())
+	})
+
+	It("drops the oldest points when the time gets shorter", func() {
+		h.Keep = 5 * time.Second
+		h.Trim()
+		Expect(h.Points).To(HaveLen(6))
+	})
+})
+
+var _ = DescribeTable("Number formats",
+	func(got, want string) { Expect(got).To(Equal(want)) },
+	Entry("a count with separators", Count(1234567), "1,234,567"),
+	Entry("a small rate", PerSecond(0.44), "0.4"),
+	Entry("a large rate", PerSecond(2500000), "2.5M"),
+	Entry("bytes", Bytes(1536), "1.5 kB"),
+	Entry("minutes", Duration(75), "1 m 15 s"),
+	Entry("hours", Duration(4000), "1 h 06 m"),
+)

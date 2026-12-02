@@ -3,6 +3,16 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
+## Not released yet – tests only (the app stays 2.8.0)
+
+- The tests use Ginkgo v2.35.0 with Gomega v1.44.0, as in pgdemo: all 92 tests are
+  now 457 specs in 18 packages (a table row or a shipped query is a spec of its own),
+  with the same checks. `go test ./...` runs them; `ginkgo -r -v` gives one line per
+  spec. README: a new section *Tests* with what every package checks.
+- Renamed for the Ginkgo/Gomega dot imports: `pg.Describe` → `pg.ExplainError`,
+  `config.Default` → `config.Defaults`; in `internal/report` Ginkgo is imported as `g`
+  (its `Report` type). No change in behaviour.
+
 ## 2.8.0 – 2026-12-01
 
 - Heatmap: a new chart type next to bar, line and pie. It takes three columns of the

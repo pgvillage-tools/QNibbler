@@ -125,7 +125,7 @@ func Connect(ctx context.Context, p Params) (*Session, error) {
 	}
 	conn, err := pgconn.ConnectConfig(ctx, cfg)
 	if err != nil {
-		return nil, Describe(err)
+		return nil, ExplainError(err)
 	}
 	s := &Session{conn: conn, params: p, version: conn.ParameterStatus("server_version")}
 	s.readOnly.Store(p.ReadOnly)
@@ -184,7 +184,7 @@ func (s *Session) Run(ctx context.Context, sql string, maxRows int) (*resultset.
 		tag, err := rr.Close()
 		if err != nil {
 			_ = mrr.Close()
-			return nil, Describe(err)
+			return nil, ExplainError(err)
 		}
 		res.Tag = tag.String()
 		tags = append(tags, res.Tag)
@@ -193,7 +193,7 @@ func (s *Session) Run(ctx context.Context, sql string, maxRows int) (*resultset.
 		}
 	}
 	if err := mrr.Close(); err != nil {
-		return nil, Describe(err)
+		return nil, ExplainError(err)
 	}
 	if final == nil {
 		final = &resultset.Result{}
@@ -221,7 +221,7 @@ func (s *Session) Columns(ctx context.Context, sql string) ([]string, []resultse
 	defer s.mu.Unlock()
 	sd, err := s.conn.Prepare(ctx, "", sql, nil)
 	if err != nil {
-		return nil, nil, Describe(err)
+		return nil, nil, ExplainError(err)
 	}
 	cols := make([]string, len(sd.Fields))
 	kinds := make([]resultset.Kind, len(sd.Fields))
@@ -346,8 +346,8 @@ var hints = map[string]string{
 	"28P01": "Wrong password. Leave the password empty to use the password file (~/.pgpass).",
 }
 
-// Describe turns a pgconn error into an *Error with a hint; other errors are returned as they are.
-func Describe(err error) error {
+// ExplainError turns a pgconn error into an *Error with a hint; other errors are returned as they are.
+func ExplainError(err error) error {
 	if err == nil {
 		return nil
 	}
