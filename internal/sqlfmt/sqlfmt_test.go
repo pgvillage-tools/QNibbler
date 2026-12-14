@@ -28,10 +28,10 @@ func collectSQL(v any, out *[]string) {
 	}
 }
 
-// shippedSQL is every SQL text of the built-in library and the health checks.
+// shippedSQL is every SQL text of the built-in library (the reports use it too).
 func shippedSQL() []string {
 	var all []string
-	for _, f := range []string{"../querylib/starter.json", "../report/checks.json"} {
+	for _, f := range []string{"../querylib/starter.json"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			panic(err)
@@ -57,8 +57,8 @@ func short(sql string) string {
 var _ = Describe("Formatting the shipped queries", func() {
 	all := shippedSQL()
 
-	It("finds at least 60 of them", func() {
-		Expect(len(all)).To(BeNumerically(">=", 60))
+	It("finds at least 50 of them", func() {
+		Expect(len(all)).To(BeNumerically(">=", 50))
 	})
 
 	for i, sql := range all {

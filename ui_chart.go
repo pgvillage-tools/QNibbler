@@ -190,7 +190,7 @@ func (u *appUI) drawChart() {
 	if u.current != nil && strings.TrimSpace(u.master.sql) == strings.TrimSpace(u.current.SQL) {
 		title = u.current.Name
 	}
-	msg := fmt.Sprintf("%d values of %s by %s.", len(values), res.Columns[vi], res.Columns[li])
+	msg := fmt.Sprintf("%s of %s by %s.", countWord(len(values), "value", "values"), res.Columns[vi], res.Columns[li])
 	if kind == "bar" && len(values) > maxBars {
 		msg += fmt.Sprintf(" The first %d are shown (sort the grid to choose which).", maxBars)
 	}
@@ -253,7 +253,7 @@ func (u *appUI) drawHeat() {
 		msg += " Pairs that came more than once are added up."
 	}
 	if skipped > 0 {
-		msg += fmt.Sprintf(" %d rows without a number are left out.", skipped)
+		msg += " " + countWord(skipped, "row without a number is", "rows without a number are") + " left out."
 	}
 	u.setChartMsg(msg)
 	u.chart.SetHeat(title, res.Columns[vi], res.Columns[li], res.Columns[ci], h)
@@ -366,7 +366,7 @@ func (c *chartView) draw(s fyne.Size) []fyne.CanvasObject {
 	muted := themeColor(theme.ColorNamePlaceHolder)
 	grid := withAlpha(themeColor(theme.ColorNameForeground), 40)
 	d := &drawing{fg: fg, muted: muted, grid: grid}
-	d.text(c.title, 0, 0, fg, 15, true, false)
+	d.text(c.title, theme.InnerPadding(), 0, fg, 15, true, false) // the same indent as the text above the chart
 	switch c.kind {
 	case "bar":
 		c.drawBars(d, s)
@@ -453,7 +453,7 @@ func (c *chartView) drawBars(d *drawing, s fyne.Size) {
 		return
 	}
 	top := float32(30)
-	sc := chart.NiceScale(values, 5)
+	sc := chart.ValueScale(c.valueName, values, 5)
 	bottom := top + float32(len(values)*barRow)
 	for _, t := range sc.Ticks() {
 		x := plotX + float32(sc.Pos(t))*plotW
@@ -483,7 +483,7 @@ func (c *chartView) drawBars(d *drawing, s fyne.Size) {
 func (c *chartView) drawLine(d *drawing, s fyne.Size) {
 	values := c.values
 	n := len(values)
-	sc := chart.NiceScale(values, 6)
+	sc := chart.ValueScale(c.valueName, values, 6)
 	var tickW float32
 	for _, t := range sc.Ticks() {
 		tickW = float32(math.Max(float64(tickW), float64(textWidth(chart.FormatValue(t), 11))))

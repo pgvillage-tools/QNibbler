@@ -22,6 +22,7 @@ import (
 	"QNibbler/internal/nibbler"
 	"QNibbler/internal/pg"
 	"QNibbler/internal/querylib"
+	"QNibbler/internal/status"
 )
 
 // appUI is the main window and everything it shows.
@@ -31,7 +32,7 @@ type appUI struct {
 
 	cfg     config.Config
 	cfgPath string
-	data    datadir.Info // the shared data folder (queries.json, report-checks.json)
+	data    datadir.Info // the shared data folder (queries.json, reports.json)
 	lib     *querylib.Library
 	builtin *querylib.Library // the starter library of this version: the read-only Built-in branch
 
@@ -62,6 +63,7 @@ type appUI struct {
 	busy        bool
 	stopReport  context.CancelFunc
 	pulse       *pulseWindow   // the Server pulse window, nil when closed
+	builder     *reportBuilder // the Report builder window, nil when closed
 	locks       *lockWindow    // the Lock tree window, nil when closed
 	storage     *storageWindow // the Storage treemap window, nil when closed
 	history     []historyItem
@@ -373,7 +375,27 @@ func (u *appUI) saveSettings() {
 
 // --- status and busy state
 
-func (u *appUI) setStatus(s string) { u.status.SetText(oneLine(s)) }
+func (u *appUI) setStatus(s string) {
+	if u.status.Importance != widget.MediumImportance {
+		u.status.Importance = widget.MediumImportance
+		u.status.Refresh()
+	}
+	u.status.SetText(oneLine(s))
+}
+
+// setStatusLevel shows a status line in the colour of a query's traffic light.
+func (u *appUI) setStatusLevel(s string, st status.Status) {
+	u.setStatus(s)
+	switch st {
+	case status.Crit:
+		u.status.Importance = widget.DangerImportance
+	case status.Warn:
+		u.status.Importance = widget.WarningImportance
+	case status.OK:
+		u.status.Importance = widget.SuccessImportance
+	}
+	u.status.Refresh()
+}
 
 func (u *appUI) setBusy(busy bool, what string) {
 	u.busy = busy
@@ -429,7 +451,6 @@ func (u *appUI) menu() *fyne.MainMenu {
 			fyne.NewMenuItem("Use the shared query library", func() { u.setQueryFile("") }),
 			fyne.NewMenuItemSeparator(),
 			fyne.NewMenuItem("Open data folder", func() { u.openFile(u.data.Dir) }),
-			fyne.NewMenuItem("Edit report checks…", u.saveReportChecks),
 			fyne.NewMenuItemSeparator(),
 			fyne.NewMenuItem("Settings…", u.showSettings),
 		),
@@ -452,6 +473,7 @@ func (u *appUI) menu() *fyne.MainMenu {
 		fyne.NewMenu("Report",
 			fyne.NewMenuItem("Advisor", u.runAdvisor),
 			fyne.NewMenuItem("Health report…", u.showReportDialog),
+			fyne.NewMenuItem("Report builder…", u.openReportBuilder),
 		),
 		fyne.NewMenu("Help",
 			fyne.NewMenuItem("Keyboard and tips", u.showTips),
@@ -483,7 +505,11 @@ func (u *appUI) showTips() {
 		"Storage (toolbar): the tables as blocks sized by disk space, per schema, coloured by",
 		"dead rows; click a schema to zoom in, right-click a table for its indexes.",
 		"Advisor (toolbar): a quick check-up; it lists what it sees, with advice and a button",
-		"that opens the query to look at. It uses the health report checks with a status rule.",
+		"that opens the query to look at. It runs every query with a status rule (yours and built-in).",
+		"Report builder (Report menu): make your own reports from the query library: chapters of",
+		"queries, each shown as table, chart or both. Health report… runs one and writes it as HTML.",
+		"Status (edit dialog): a query can warn when a value is above, below or equal to something,",
+		"or when there are rows; after running it the status bar shows its traffic light.",
 		"Heatmap (Chart tab): pick the columns for the rows, the columns and the value, e.g. day,",
 		"hour and count; point at a cell for its value. Empty cells have no value in the result.",
 		"Colour (Chart tab, for bar, line and heatmap): pick a palette colour; Save to library",

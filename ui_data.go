@@ -13,8 +13,8 @@ import (
 )
 
 // The data folder (see internal/datadir): one shared folder per computer with
-// the query library (queries.json) and your own report checks
-// (report-checks.json). Personal settings stay in config.json per user.
+// the query library (queries.json) and the reports of the Report builder
+// (reports.json). Personal settings stay in config.json per user.
 
 // initDataDir picks the data folder; called once, before anything is loaded.
 func (u *appUI) initDataDir() {
@@ -23,6 +23,7 @@ func (u *appUI) initDataDir() {
 		setSharedUmask() // own new files stay group-writable (Linux, macOS)
 	}
 	querylib.FileMode = u.data.FilePerm()
+	report.SpecsFileMode = u.data.FilePerm()
 }
 
 func fileExists(path string) bool {
@@ -42,16 +43,35 @@ func (u *appUI) queryFile() string {
 	return ""
 }
 
-// checksFile is the report check file in use ("" = built-in checks).
-func (u *appUI) checksFile() string {
-	if u.cfg.ReportChecksFile != "" {
-		return u.cfg.ReportChecksFile
+// reportsFile is the shared report file (reports.json in the data folder).
+func (u *appUI) reportsFile() string { return u.data.ReportsFile() }
+
+// loadReports reads the report file; a broken file is shown and gives nil.
+func (u *appUI) loadReports() *report.Specs {
+	s, err := report.LoadSpecs(u.reportsFile())
+	if err != nil {
+		dialog.ShowError(fmt.Errorf("%v\n\nFix or remove the file; its reports are not shown until then.", err), u.w)
+		return nil
 	}
-	if fileExists(u.data.ChecksFile()) {
-		return u.data.ChecksFile()
-	}
-	return ""
+	return s
 }
+
+// reportsLine is the About line: the file and its number of reports.
+func (u *appUI) reportsLine() string {
+	path := u.reportsFile()
+	if !fileExists(path) {
+		return path + " (none yet: Report > Report builder…)"
+	}
+	s, err := report.LoadSpecs(path)
+	if err != nil {
+		return path + " (cannot be read)"
+	}
+	return fmt.Sprintf("%s (%d)", path, len(s.Reports))
+}
+
+// reportLookup finds library queries by number for a report: own library
+// first, then the built-in one.
+func (u *appUI) reportLookup() report.Lookup { return report.Libraries(u.lib, u.builtin) }
 
 // startupNotes shows a data-folder warning and offers to move a query file
 // from an earlier version into the shared folder; then runs next.
@@ -99,30 +119,6 @@ func (u *appUI) startupNotes(next func()) {
 	d := dialog.NewInformation("Data folder", u.data.Warning+"\n\nUsing "+u.data.Dir+" for now.", u.w)
 	d.SetOnClosed(offer)
 	d.Show()
-}
-
-// saveReportChecks puts the built-in checks in the data folder to edit them.
-func (u *appUI) saveReportChecks() {
-	path := u.data.ChecksFile()
-	if fileExists(path) {
-		dialog.ShowInformation("Report checks",
-			"The report checks are already in\n"+path+"\n\n"+
-				"Edit that file to add, remove or tune checks (the format is in the README).\n"+
-				"Delete it to go back to the built-in checks.", u.w)
-		return
-	}
-	if err := os.WriteFile(path, report.DefaultChecksJSON(), u.data.FilePerm()); err != nil {
-		dialog.ShowError(fmt.Errorf("writing %s: %v", path, err), u.w)
-		return
-	}
-	who := "every user of QNibbler on this computer"
-	if !u.data.Shared {
-		who = "you"
-	}
-	dialog.ShowInformation("Report checks",
-		"The built-in checks were saved as\n"+path+"\n\n"+
-			"Edit that file to add, remove or tune checks: the next health report uses it,\n"+
-			"for "+who+". Delete it to go back to the built-in checks.", u.w)
 }
 
 // dataFolderNote is a line for dialogs about where shared files go.

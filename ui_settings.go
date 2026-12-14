@@ -16,9 +16,6 @@ func (u *appUI) showSettings() {
 	queryFile := widget.NewEntry()
 	queryFile.SetText(u.cfg.QueryFile)
 	queryFile.SetPlaceHolder("empty = shared: " + shortPath(u.data.QueryFile()))
-	checksFile := widget.NewEntry()
-	checksFile.SetText(u.cfg.ReportChecksFile)
-	checksFile.SetPlaceHolder("empty = " + shortPath(u.data.ChecksFile()) + " or built-in")
 	reportFile := widget.NewEntry()
 	reportFile.SetText(u.cfg.DefaultReport)
 	maxRows := widget.NewEntry()
@@ -51,7 +48,6 @@ func (u *appUI) showSettings() {
 	d := dialog.NewForm("Settings", "Save", "Cancel",
 		[]*widget.FormItem{
 			widget.NewFormItem("Query file", withBrowse(queryFile)),
-			widget.NewFormItem("Report checks", withBrowse(checksFile)),
 			widget.NewFormItem("Default report", reportFile),
 			rowsItem,
 			timeoutItem,
@@ -72,7 +68,6 @@ func (u *appUI) showSettings() {
 			}
 			oldQueries := u.cfg.QueryFile
 			u.cfg.QueryFile = strings.TrimSpace(queryFile.Text)
-			u.cfg.ReportChecksFile = strings.TrimSpace(checksFile.Text)
 			u.cfg.DefaultReport = strings.TrimSpace(reportFile.Text)
 			u.cfg.MaxRows = rows
 			u.cfg.StatementTimeoutSeconds = secs

@@ -76,3 +76,22 @@ var _ = Describe("Slices and Donut", func() {
 		Expect(Slices(labels[:1], []float64{0}, 5)).To(BeNil())
 	})
 })
+
+var _ = Describe("The axis of a percentage column", func() {
+	It("knows percentage columns by their name", func() {
+		for _, n := range []string{"cache_hit_pct", "pct_to_wraparound", "Percent free", "dead %"} {
+			Expect(IsPercent(n)).To(BeTrue(), n)
+		}
+		Expect(IsPercent("size_mb")).To(BeFalse())
+	})
+
+	It("goes up to 100, so 0% looks like nothing", func() {
+		Expect(ValueScale("pct_to_wraparound", []float64{0, 0, 0}, 5).Max).To(BeNumerically("==", 100))
+		Expect(ValueScale("cache_hit_pct", []float64{98.1, 99.9}, 5).Max).To(BeNumerically("==", 100))
+	})
+
+	It("leaves other columns, and percentages beyond 0–100, to the data", func() {
+		Expect(ValueScale("size_mb", []float64{0, 0.5}, 5).Max).To(BeNumerically("<", 100))
+		Expect(ValueScale("growth_pct", []float64{-20, 250}, 5).Max).To(BeNumerically(">=", 250))
+	})
+})

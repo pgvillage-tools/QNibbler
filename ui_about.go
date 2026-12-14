@@ -16,7 +16,7 @@ import (
 
 // showAbout: the icon, the name and version, the Nibbler eating a nibble
 // (an 8-bit animation that runs while the window is open), and where the
-// data, library, checks and settings are.
+// data, library, reports and settings are.
 func (u *appUI) showAbout() {
 	icon := canvas.NewImageFromResource(appIcon)
 	icon.FillMode = canvas.ImageFillContain
@@ -48,7 +48,7 @@ func (u *appUI) showAbout() {
 		"Data folder: " + u.data.Dir,
 		"(" + u.data.Why + ")",
 		"Query library: " + orBuiltin(u.queryFile(), "built-in starter library"),
-		"Report checks: " + orBuiltin(u.checksFile(), "built-in checks"),
+		"Reports: " + u.reportsLine(),
 		"Your settings: " + u.cfgPath,
 	} {
 		t := canvas.NewText(line, themeColor(theme.ColorNameForeground))

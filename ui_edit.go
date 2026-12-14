@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"QNibbler/internal/querylib"
+	"QNibbler/internal/report"
 	"QNibbler/internal/resultset"
 )
 
@@ -99,6 +100,7 @@ func (u *appUI) deleteSelected() {
 			msg += fmt.Sprintf(" and the %d queries in it?", c)
 		}
 	}
+	msg += u.reportUseNote(n)
 	msg += "\n\nThe query file is saved at once. The file as it was before your first\nchange in this session is kept as " + shortPath(u.lib.FilePath()) + ".bak."
 	dialog.ShowConfirm("Delete", msg, func(ok bool) {
 		if !ok {
@@ -210,6 +212,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 	}
 	var typ *widget.Entry
 	var cc *chartCols
+	var sf *statusFields
 	var sql, detailName, detailSQL *widget.Entry
 	if !folder {
 		typ = widget.NewEntry()
@@ -217,6 +220,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		typ.SetPlaceHolder("optional, free text")
 		names, kinds := u.resultColumnsFor(init.SQL)
 		cc = newChartCols(names, kinds, init.Graph(), init.LabCol, init.ColCol, init.ValCol, init.Color)
+		sf = u.newStatusFields(init, names, existing)
 		sql = widget.NewMultiLineEntry()
 		sql.TextStyle = fyne.TextStyle{Monospace: true}
 		sql.Wrapping = fyne.TextWrapOff
@@ -247,6 +251,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 					u.describeColumns(text, func(n []string, k []resultset.Kind) {
 						if sql.Text == text {
 							cc.setColumns(n, k)
+							sf.setColumns(n)
 						}
 					})
 				})
@@ -256,6 +261,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 			u.describeColumns(init.SQL, func(n []string, k []resultset.Kind) {
 				if sql.Text == init.SQL {
 					cc.setColumns(n, k)
+					sf.setColumns(n)
 				}
 			})
 		}
@@ -269,6 +275,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 			widget.NewFormItem("Detail name", detailName),
 			detailItem(u.withFormat(detailSQL)),
 		)
+		items = append(items, sf.items()...)
 	} else {
 		items = append(items, widget.NewFormItem("Description", desc))
 	}
@@ -292,6 +299,11 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 			with.Type, with.SQL = typ.Text, sql.Text
 			if strings.TrimSpace(detailSQL.Text) != "" {
 				with.Detail = &querylib.Node{Name: strings.TrimSpace(detailName.Text), SQL: detailSQL.Text}
+			}
+			if err := sf.apply(&with); err != nil {
+				with.Status, with.MinVersion, with.See = init.Status, init.MinVersion, init.See
+				u.retryNode(err, existing, folder, parent, after, with)
+				return
 			}
 			with.GraphType, with.LabCol, with.ColCol, with.ValCol, with.Color = "", 0, 0, 0, ""
 			if g := cc.graph.Selected; g != "none" && g != "" {
@@ -339,7 +351,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 	if folder {
 		d.Resize(fyne.NewSize(520, 300))
 	} else {
-		d.Resize(fyne.NewSize(880, 800))
+		d.Resize(fyne.NewSize(900, 900))
 	}
 	d.Show()
 	u.w.Canvas().Focus(name)
@@ -451,4 +463,46 @@ func detailItem(e fyne.CanvasObject) *widget.FormItem {
 	it := widget.NewFormItem("Detail SQL", e)
 	it.HintText = "{column} = that column of the clicked row, as a quoted value; {column:ident} = as a name"
 	return it
+}
+
+// reportUseNote: a line for the delete question when reports use the query
+// (or a query in the folder): those reports will show it as removed.
+func (u *appUI) reportUseNote(n *querylib.Node) string {
+	var ids []int
+	var walk func(n *querylib.Node)
+	walk = func(n *querylib.Node) {
+		if n.IsFolder() {
+			for _, c := range n.Children {
+				walk(c)
+			}
+		} else if n.QueryID > 0 {
+			ids = append(ids, n.QueryID)
+		}
+	}
+	walk(n)
+	specs, err := report.LoadSpecs(u.reportsFile())
+	if err != nil || len(ids) == 0 {
+		return ""
+	}
+	return reportUseText(specs.UsesOf(ids...))
+}
+
+// reportUseText: "\n\nUsed in the report Weekly (chapter Vacuum)." for up to 3 reports.
+func reportUseText(uses []report.Use) string {
+	if len(uses) == 0 {
+		return ""
+	}
+	var names []string
+	for i, x := range uses {
+		if i == 3 {
+			names = append(names, fmt.Sprintf("and %d more", len(uses)-3))
+			break
+		}
+		names = append(names, fmt.Sprintf("%s (chapter %s)", x.Report, x.Chapter))
+	}
+	word := "the report"
+	if len(uses) > 1 {
+		word = "the reports"
+	}
+	return "\n\nUsed in " + word + " " + strings.Join(names, ", ") + ".\nThere it will show as a query that is no longer in the library."
 }

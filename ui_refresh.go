@@ -171,6 +171,9 @@ func (u *appUI) refreshNow(every time.Duration) {
 			} else {
 				u.setStatus("Refreshed · " + res.Summary())
 			}
+			if line, st, ok := statusLine(node, sql, res); ok {
+				u.setStatusLevel(line+" · "+u.status.Text, st)
+			}
 		})
 	}()
 }

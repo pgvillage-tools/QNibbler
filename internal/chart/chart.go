@@ -75,6 +75,32 @@ func (s Scale) Pos(v float64) float64 {
 	return (v - s.Min) / (s.Max - s.Min)
 }
 
+// IsPercent reports whether a column name says its values are percentages
+// ("cache_hit_pct", "pct_used", "dead %", "percent_free").
+func IsPercent(name string) bool {
+	n := strings.ToLower(name)
+	return strings.Contains(n, "pct") || strings.Contains(n, "percent") || strings.Contains(n, "%")
+}
+
+// ValueScale is NiceScale for the values of a column: a percentage column
+// whose values are all between 0 and 100 gets an axis up to 100, so 0.5% looks
+// small and 98% looks nearly full.
+func ValueScale(name string, values []float64, ticks int) Scale {
+	if IsPercent(name) {
+		in := true
+		for _, v := range values {
+			if v < 0 || v > 100 {
+				in = false
+				break
+			}
+		}
+		if in {
+			values = append(append([]float64(nil), values...), 100)
+		}
+	}
+	return NiceScale(values, ticks)
+}
+
 // NiceScale makes an axis that includes 0 and all values, with about `ticks`
 // round steps (1, 2, 2.5 or 5 times a power of ten).
 func NiceScale(values []float64, ticks int) Scale {

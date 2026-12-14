@@ -4,6 +4,12 @@ Ideas agreed for later. Done items move to CHANGELOG.md.
 
 ## To do
 
+- **Review of the built-in library, after 2.10.0**: per folder, every query's name,
+  what it shows, its SQL, columns and units, NULL handling and sorting, versions, and
+  overlap with others; Robert decides per query. *(medium)*
+- **Report builder, later**: a tree picker for *Add queries…* (now a list with the
+  folder path and a search); a heatmap colour scale legend in the HTML report. *(small)*
+
 - **Storage treemap, later**: colour by index share (how much of a table's size is
   indexes) as a second choice next to dead rows. *(small)*
 - **Heatmap, wide form**: a result with one column per value (e.g. Mon … Sun) as a

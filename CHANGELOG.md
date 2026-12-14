@@ -3,15 +3,111 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
-## Not released yet – tests only (the app stays 2.8.0)
+## 2.10.0 – 2026-12-14
 
-- The tests use Ginkgo v2.35.0 with Gomega v1.44.0, as in pgdemo: all 92 tests are
-  now 457 specs in 18 packages (a table row or a shipped query is a spec of its own),
+Reports built from the query library, with a Report builder. Developed in two steps
+(2.9.0 was never released on its own); both are in this release.
+
+### Query library: numbers and status rules
+
+- Internal query numbers: every query gets a number (`query_id`) that reports will use
+  to find it. It is never shown in the app. Built-in queries have fixed numbers 1–999;
+  own queries get numbers from 1000, assigned automatically when a query is made, saved
+  to the library or copied (a copy of a built-in query becomes an own query). A number
+  never changes (rename, move, new SQL) and is never handed out twice: the query file
+  now remembers the highest number, as `{"next_id": …, "queries": [ … ]}` (the plain
+  list of version 1 is still read). Loading fills in missing numbers and repairs
+  duplicates and QNibble 1 text ids, written on the next save with the usual `.bak`.
+- A query can carry a status rule: warn / critical when a value is above, below or
+  equal to something, when there are rows, or more rows than a number, with advice.
+  The rule names its column by name. Set it in the edit dialog under *Status*, with
+  *Advice*, *From version* (the PostgreSQL version the query needs) and *Look further*
+  (a broader query, chosen by name). After running such a query the status bar shows
+  its traffic light in colour, e.g. "⚠ Warning: shop: cache_hit_pct = 85.1 (below 99)
+  — advice", and the Nibbler is shocked by a critical one.
+- The built-in library now holds the health checks too: 53 queries (was 38).
+  - 17 checks that were the same as, or similar enough to, a library query are merged
+    into it: the query got the check's rule. *Server version and uptime* got a
+    `standby` column, *Extensions installed* an `owner` column, and *Cache hit ratio per
+    database* now skips databases with fewer than 1,000 blocks read (no false alarm from
+    a nearly empty database).
+  - 15 new queries in the existing folders: Connection usage, Key settings, All
+    settings, Extensions available (Overview); Long running queries (> 5 minutes),
+    Idle in transaction (> 1 minute) (Activity); Tables per tablespace (Storage); Dead
+    rows (more than 1,000), Autovacuum switched on?, Last autovacuum (summary), Tables
+    without vacuum (Maintenance); WAL archiving failing? (Replication); Password
+    encryption md5?, SSL on the server?, Superusers that can log in (Security).
+  - 15 queries carry a status rule, 9 name a broader query to look further.
+- Fixed (since 2.8.0): saving a query in the edit dialog lost its heatmap columns and its
+  chart colour (*Save to library…* kept them).
+
+### Reports and the Report builder
+
+- Reports are now made from the queries of the library. A report is chapters of
+  queries, named by their internal number; QNibbler looks in your own library first,
+  then in the built-in one. Built in, read-only: **Health report** (the 7 chapters of
+  the health report of 2.8.0, 31 queries) and **Quick check** (10 queries in 3
+  chapters: server, activity, maintenance and WAL).
+- **Report › Report builder…**: a window to make your own reports. New, Duplicate
+  (also of a built-in report), Rename, Delete; chapters with a title and an
+  introduction; *Add queries…* with tick boxes and a search; Remove; move up and down
+  (also into the chapter before or after). Per query: show table, chart or both, the
+  most rows shown, an own title, and the query's status rule or an own rule in this
+  report only; *Show in main window* (queries are changed in the main window, not in
+  the builder). A report has a title, a
+  subtitle and an introduction. *Run report…* runs it. The reports are saved in
+  `reports.json` in the data folder (shared, with a `.bak`, and a question before
+  overwriting a change made elsewhere).
+- *Report › Health report…* picks the report to generate (the last one is picked
+  again).
+- The HTML report shows the subtitle and the introductions, line charts and heatmaps
+  (besides bars and donuts), the chart in the query's colour, only the table or only
+  the chart when asked, at most the rows asked (the status still looks at every row),
+  and with a warning the query to look further. A query that was deleted from the
+  library shows as a failed check: "A query of this chapter is no longer in the
+  library"; a query with `{name}` parameters cannot run in a report and says so.
+- The **Advisor** runs every query with a status rule, yours and the built-in ones
+  (the same SQL once); *Open* opens the query to look further, or the query itself.
+- Deleting a query (or a folder) that a report uses names those reports first.
+- A report in which no query has a status rule says "For information: 7 queries,
+  none with a status rule" at the top, not "All checks passed"; and "1 warning"
+  instead of "1 warnings".
+- Charts of a percentage column (`pct`, `percent` or `%` in its name, values 0–100)
+  have an axis up to 100, in the report and the Chart tab: 0% to wraparound no longer
+  shows on an axis of 0 to 1.
+- An empty status rule counts as no rule (Info), so "No status" as an own rule in a
+  report switches a query's rule off there.
+- Report builder: the column of an own status rule offers the query's columns, and
+  an own rule starts as a copy of the query's rule; the Advice label follows its field.
+  The edit dialog's kind of status box is wider ("A value is above" fits).
+- The chart title in the Chart tab has the same indent as the text above it; counts
+  say "1 value", "1 query", "1 chapter", "1 row" (Chart tab, tree, Report builder,
+  report summary in the status bar).
+- Report builder: typed values (titles, introductions, show, rows) are saved at once,
+  and *Health report…* first saves what is still open in the builder, so a report run
+  from the main window always has the latest settings.
+- Advice is a field of three lines (edit dialog and builder); its line breaks are kept
+  in the report and the Advisor (every line under the first, beside the arrow), and the
+  status bar shows its first line.
+- A table limited by *Rows* has the button "Show 67 of 400 rows" in the report (was
+  "Show all 67 rows", which hid that there are more).
+- Gone: *File › Edit report checks…*, the *Report checks* setting and the built-in
+  check file; `report-checks.json` is no longer read. *Help › About* shows the report
+  file and its number of reports.
+
+### Tests and code
+
+- Code: the status rules and statuses are a package of their own (`internal/status`),
+  used by the query library and the health report.
+- Tests: Ginkgo v2.35.0 with Gomega v1.44.0, as in pgdemo: all 92 tests became
+  specs in 18 packages (a table row or a shipped query is a spec of its own),
   with the same checks. `go test ./...` runs them; `ginkgo -r -v` gives one line per
   spec. README: a new section *Tests* with what every package checks.
 - Renamed for the Ginkgo/Gomega dot imports: `pg.Describe` → `pg.ExplainError`,
   `config.Default` → `config.Defaults`; in `internal/report` Ginkgo is imported as `g`
   (its `Report` type). No change in behaviour.
+- Tests: 527 specs in all (the shipped SQL is now only the built-in library: 98 sqlfmt
+  specs, was 130).
 
 ## 2.8.0 – 2026-12-01
 

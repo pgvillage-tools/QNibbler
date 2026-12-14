@@ -41,9 +41,9 @@ func (u *appUI) setLibrary(lib *querylib.Library) {
 	u.tree.UnselectAll()
 	u.tree.Refresh()
 	u.updateTreeInfo()
-	msg := fmt.Sprintf("Loaded %d queries from %s", lib.Count(), lib.Source)
+	msg := fmt.Sprintf("Loaded %s from %s", countWord(lib.Count(), "query", "queries"), lib.Source)
 	if n := len(lib.Warnings); n > 0 {
-		msg += fmt.Sprintf(" (%d warnings: File > Reload query file shows them)", n)
+		msg += fmt.Sprintf(" (%s: File > Reload query file shows them)", countWord(n, "warning", "warnings"))
 	}
 	u.setStatus(msg)
 }
@@ -53,7 +53,7 @@ func (u *appUI) updateTreeInfo() {
 	if src != querylib.BuiltinSource {
 		src = shortPath(src)
 	}
-	u.treeInfo.SetText(fmt.Sprintf("%d queries · %s", u.lib.Count(), src))
+	u.treeInfo.SetText(fmt.Sprintf("%s · %s", countWord(u.lib.Count(), "query", "queries"), src))
 }
 
 // onTreeSelected: a folder opens or closes; a query is loaded (and run).

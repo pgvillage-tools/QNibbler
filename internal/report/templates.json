@@ -1,0 +1,189 @@
+{
+  "reports": [
+    {
+      "title": "Health report",
+      "intro": "The full check-up of the server: information, settings, storage, security, performance, vacuum, replication and WAL.",
+      "chapters": [
+        {
+          "title": "Database information",
+          "queries": [
+            {
+              "query": 1
+            },
+            {
+              "query": 2
+            }
+          ]
+        },
+        {
+          "title": "Database settings",
+          "queries": [
+            {
+              "query": 40
+            },
+            {
+              "query": 47
+            },
+            {
+              "query": 51
+            },
+            {
+              "query": 5
+            },
+            {
+              "query": 41
+            },
+            {
+              "query": 6
+            },
+            {
+              "query": 42
+            }
+          ]
+        },
+        {
+          "title": "Storage and disk",
+          "queries": [
+            {
+              "query": 16
+            },
+            {
+              "query": 45
+            },
+            {
+              "query": 12
+            },
+            {
+              "query": 19
+            }
+          ]
+        },
+        {
+          "title": "Security",
+          "queries": [
+            {
+              "query": 52
+            },
+            {
+              "query": 53
+            },
+            {
+              "query": 34
+            },
+            {
+              "query": 35
+            }
+          ]
+        },
+        {
+          "title": "Performance",
+          "queries": [
+            {
+              "query": 17
+            },
+            {
+              "query": 39
+            },
+            {
+              "query": 3
+            },
+            {
+              "query": 43
+            },
+            {
+              "query": 44
+            },
+            {
+              "query": 10
+            }
+          ]
+        },
+        {
+          "title": "Vacuum",
+          "queries": [
+            {
+              "query": 48
+            },
+            {
+              "query": 28
+            },
+            {
+              "query": 46
+            },
+            {
+              "query": 27
+            },
+            {
+              "query": 49
+            }
+          ]
+        },
+        {
+          "title": "Replication and WAL",
+          "queries": [
+            {
+              "query": 29
+            },
+            {
+              "query": 30
+            },
+            {
+              "query": 50
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Quick check",
+      "intro": "The things that hurt soonest: a server that is full or slow, sessions that block, vacuum falling behind, WAL piling up.",
+      "chapters": [
+        {
+          "title": "Server",
+          "queries": [
+            {
+              "query": 1
+            },
+            {
+              "query": 39
+            },
+            {
+              "query": 17
+            }
+          ]
+        },
+        {
+          "title": "Activity",
+          "queries": [
+            {
+              "query": 43
+            },
+            {
+              "query": 44
+            },
+            {
+              "query": 10
+            }
+          ]
+        },
+        {
+          "title": "Maintenance and WAL",
+          "queries": [
+            {
+              "query": 46
+            },
+            {
+              "query": 27
+            },
+            {
+              "query": 50
+            },
+            {
+              "query": 30
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

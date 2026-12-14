@@ -1,19 +1,26 @@
 // Package querylib loads the query tree: a JSON file with folders and queries.
-// The format is the one of QNibble 1, with one optional extra field
-// ("description"). A query_id from QNibble 1 is kept in the file but not used:
+// The format is the one of QNibble 1 with optional extra fields, inside an
+// object that remembers the highest internal query number handed out:
 //
-//	[
+//	{ "next_id": 1001, "queries": [
 //	  { "name": "Folder", "children": [
 //	      { "name": "Connections per state",
 //	        "sql": "select state, count(*) from pg_stat_activity group by 1",
 //	        "description": "Shown above the SQL",
 //	        "graph": "pie", "labelcol": 0, "valcol": 1,
+//	        "query_id": 1000,
 //	        "type": "free text" }
 //	  ]}
-//	]
+//	]}
 //
-// graph is none, pie, bar or line; labelcol and valcol are column numbers
-// counted from 0. Without a query file QNibbler uses the built-in starter
+// A plain list (the QNibble 1 form) is read too. graph is none, pie, bar,
+// line or heatmap; labelcol and valcol are column numbers counted from 0.
+//
+// query_id is an internal number, never shown to the user: reports refer to
+// queries by it. Built-in queries have fixed numbers 1–999; own queries get
+// numbers from 1000. A number never changes and is never handed out twice
+// (next_id); loading fills in missing numbers and repairs duplicates and the
+// text ids of QNibble 1, written on the next save. Without a query file QNibbler uses the built-in starter
 // library (starter.json) until the first change, which saves it as the
 // query file in the data folder.
 package querylib
@@ -23,8 +30,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+
+	"QNibbler/internal/status"
 )
 
 //go:embed starter.json
@@ -35,17 +45,24 @@ func StarterJSON() []byte { return starterJSON }
 
 // Node is a folder (with children) or a query (with SQL).
 type Node struct {
-	Name        string  `json:"name"`
-	SQL         string  `json:"sql,omitempty"`
-	Description string  `json:"description,omitempty"`
-	Type        string  `json:"type,omitempty"`
-	QueryID     string  `json:"query_id,omitempty"` // QNibble 1; kept, not used
-	GraphType   string  `json:"graph,omitempty"`
-	ValCol      int     `json:"valcol,omitempty"`
-	LabCol      int     `json:"labelcol,omitempty"`
-	ColCol      int     `json:"colcol,omitempty"` // heatmap: the column of the heatmap columns (LabCol gives its rows)
-	Color       string  `json:"color,omitempty"`  // bar, line, heatmap: a palette colour name; empty is blue
-	Children    []*Node `json:"children,omitempty"`
+	Name        string `json:"name"`
+	SQL         string `json:"sql,omitempty"`
+	Description string `json:"description,omitempty"`
+	Type        string `json:"type,omitempty"`
+	QueryID     int    `json:"query_id,omitempty"` // internal number (see the package comment); never shown
+	GraphType   string `json:"graph,omitempty"`
+	ValCol      int    `json:"valcol,omitempty"`
+	LabCol      int    `json:"labelcol,omitempty"`
+	ColCol      int    `json:"colcol,omitempty"` // heatmap: the column of the heatmap columns (LabCol gives its rows)
+	Color       string `json:"color,omitempty"`  // bar, line, heatmap: a palette colour name; empty is blue
+	// Status is the traffic light of the result (warn / critical); reports,
+	// the Advisor and the main window use it.
+	Status *status.Rule `json:"status,omitempty"`
+	// MinVersion: the query needs at least this server_version_num (e.g. 150000).
+	MinVersion int `json:"min_version,omitempty"`
+	// See is the internal number of a broader query to look further.
+	See      int     `json:"see,omitempty"`
+	Children []*Node `json:"children,omitempty"`
 	// Detail runs when a row of this query's result is clicked; {column}
 	// in its SQL and name takes the value of that row (see internal/params).
 	Detail *Node `json:"detail,omitempty"`
@@ -69,25 +86,60 @@ func (n *Node) IsFolder() bool { return n.Children != nil }
 // "children": [] so it stays a folder.
 func (n *Node) MarshalJSON() ([]byte, error) {
 	type plain struct {
-		Name        string   `json:"name"`
-		QueryID     string   `json:"query_id,omitempty"`
-		Type        string   `json:"type,omitempty"`
-		Description string   `json:"description,omitempty"`
-		GraphType   string   `json:"graph,omitempty"`
-		LabCol      int      `json:"labelcol,omitempty"`
-		ValCol      int      `json:"valcol,omitempty"`
-		ColCol      int      `json:"colcol,omitempty"`
-		Color       string   `json:"color,omitempty"`
-		SQL         string   `json:"sql,omitempty"`
-		Detail      *Node    `json:"detail,omitempty"`
-		Children    *[]*Node `json:"children,omitempty"`
+		Name        string       `json:"name"`
+		QueryID     int          `json:"query_id,omitempty"`
+		Type        string       `json:"type,omitempty"`
+		Description string       `json:"description,omitempty"`
+		GraphType   string       `json:"graph,omitempty"`
+		LabCol      int          `json:"labelcol,omitempty"`
+		ValCol      int          `json:"valcol,omitempty"`
+		ColCol      int          `json:"colcol,omitempty"`
+		Color       string       `json:"color,omitempty"`
+		Status      *status.Rule `json:"status,omitempty"`
+		MinVersion  int          `json:"min_version,omitempty"`
+		See         int          `json:"see,omitempty"`
+		SQL         string       `json:"sql,omitempty"`
+		Detail      *Node        `json:"detail,omitempty"`
+		Children    *[]*Node     `json:"children,omitempty"`
 	}
 	p := plain{Name: n.Name, QueryID: n.QueryID, Type: n.Type, Description: n.Description,
-		GraphType: n.GraphType, LabCol: n.LabCol, ValCol: n.ValCol, ColCol: n.ColCol, Color: n.Color, SQL: n.SQL, Detail: n.Detail}
+		GraphType: n.GraphType, LabCol: n.LabCol, ValCol: n.ValCol, ColCol: n.ColCol, Color: n.Color,
+		Status: n.Status, MinVersion: n.MinVersion, See: n.See, SQL: n.SQL, Detail: n.Detail}
 	if n.Children != nil {
 		p.Children = &n.Children
 	}
 	return json.Marshal(p)
+}
+
+// UnmarshalJSON reads a node; query_id may be a number, or text as in QNibble
+// 1 files ("M-1"): text that is not a number gives 0, so the query gets a new
+// number.
+func (n *Node) UnmarshalJSON(data []byte) error {
+	type alias Node
+	aux := struct {
+		*alias
+		QueryID json.RawMessage `json:"query_id,omitempty"`
+	}{alias: (*alias)(n)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	n.QueryID = 0
+	if raw := strings.TrimSpace(string(aux.QueryID)); raw != "" && raw != "null" {
+		var num json.Number
+		if err := json.Unmarshal(aux.QueryID, &num); err == nil {
+			if v, err := num.Int64(); err == nil && v > 0 && v < 1<<31 {
+				n.QueryID = int(v)
+			}
+		} else {
+			var text string
+			if json.Unmarshal(aux.QueryID, &text) == nil {
+				if v, err := strconv.Atoi(strings.TrimSpace(text)); err == nil && v > 0 {
+					n.QueryID = v
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Graph is the normalised chart type: "", "pie", "bar", "line" or "heatmap".
@@ -162,6 +214,11 @@ type Library struct {
 	index    map[string]*Node
 	parent   map[string]string
 
+	// NextID is the next internal number to hand out (own libraries: from 1000).
+	NextID     int
+	builtin    bool // the built-in library: numbers 1–999
+	renumbered int  // queries that got a new number when loading
+
 	path     string    // the file it was loaded from or saved to ("" = built in)
 	modTime  time.Time // of that file when it was loaded or last saved
 	backedUp bool      // the .bak copy was made in this session
@@ -199,22 +256,117 @@ func Load(path string) (*Library, error) {
 	return l, nil
 }
 
-// Parse reads a library from JSON. A single object instead of a list is accepted too.
+// Parse reads a library from JSON: {"next_id": …, "queries": [ … ]}, or a
+// plain list of folders and queries, or a single folder.
 func Parse(data []byte, source string) (*Library, error) {
 	var roots []*Node
+	next := 0
 	trimmed := strings.TrimSpace(string(data))
 	if strings.HasPrefix(trimmed, "{") {
-		var one Node
-		if err := json.Unmarshal(data, &one); err != nil {
+		var probe map[string]json.RawMessage
+		if err := json.Unmarshal(data, &probe); err != nil {
 			return nil, fmt.Errorf("%s: %w", source, jsonErr(data, err))
 		}
-		roots = []*Node{&one}
+		if q, ok := probe["queries"]; ok {
+			if err := json.Unmarshal(q, &roots); err != nil {
+				return nil, fmt.Errorf("%s: %w", source, jsonErr(data, err))
+			}
+			if raw, ok := probe["next_id"]; ok {
+				_ = json.Unmarshal(raw, &next)
+			}
+		} else {
+			var one Node
+			if err := json.Unmarshal(data, &one); err != nil {
+				return nil, fmt.Errorf("%s: %w", source, jsonErr(data, err))
+			}
+			roots = []*Node{&one}
+		}
 	} else if err := json.Unmarshal(data, &roots); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, jsonErr(data, err))
 	}
-	l := &Library{Roots: roots, Source: source}
+	l := &Library{Roots: roots, Source: source, NextID: next, builtin: source == BuiltinSource}
 	l.reindex()
+	l.renumbered = l.number()
 	return l, nil
+}
+
+// Renumbered is how many queries got a new internal number when loading (it
+// is written on the next save).
+func (l *Library) Renumbered() int { return l.renumbered }
+
+// idRange is the range of internal numbers of this library.
+func (l *Library) idRange() (lo, hi int) {
+	if l.builtin {
+		return 1, 999
+	}
+	return 1000, 1<<31 - 1
+}
+
+// queries lists every query (not folders, not details) in tree order.
+func (l *Library) queries() []*Node {
+	var out []*Node
+	var walk func(nodes []*Node)
+	walk = func(nodes []*Node) {
+		for _, n := range nodes {
+			if n.IsFolder() {
+				walk(n.Children)
+			} else {
+				out = append(out, n)
+			}
+		}
+	}
+	walk(l.Roots)
+	return out
+}
+
+// number gives every query a valid, unique internal number: a missing one, one
+// outside the library's range, or the second of a duplicate gets the next
+// free number. It gives the count of queries that got a new number.
+func (l *Library) number() int {
+	lo, hi := l.idRange()
+	seen := map[int]bool{}
+	var todo []*Node
+	dups := 0
+	for _, n := range l.queries() {
+		id := n.QueryID
+		switch {
+		case id >= lo && id <= hi && !seen[id]:
+			seen[id] = true
+		default:
+			if id >= lo && id <= hi {
+				dups++
+			}
+			todo = append(todo, n)
+		}
+	}
+	next := max(l.NextID, lo)
+	for id := range seen {
+		next = max(next, id+1)
+	}
+	for _, n := range todo {
+		n.QueryID = next
+		next++
+	}
+	l.NextID = next
+	if dups == 1 {
+		l.Warnings = append(l.Warnings, "two queries had the same internal number; one got a new one (written on the next save)")
+	} else if dups > 1 {
+		l.Warnings = append(l.Warnings, fmt.Sprintf("%d queries had the internal number of another query; they got a new one (written on the next save)", dups))
+	}
+	return len(todo)
+}
+
+// ByNumber finds a query by its internal number (nil if none).
+func (l *Library) ByNumber(id int) *Node {
+	if l == nil || id <= 0 {
+		return nil
+	}
+	for _, n := range l.queries() {
+		if n.QueryID == id {
+			return n
+		}
+	}
+	return nil
 }
 
 // reindex rebuilds the IDs and lookups after loading or a change.
