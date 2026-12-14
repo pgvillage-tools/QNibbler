@@ -15,6 +15,7 @@ import (
 	"QNibbler/internal/resultset"
 	"QNibbler/internal/sqlfmt"
 	"QNibbler/internal/sqlguard"
+	"QNibbler/internal/status"
 )
 
 // runEditor runs the selected text, or the whole editor.
@@ -173,6 +174,12 @@ func (u *appUI) showResult(sql string, res *resultset.Result, node *querylib.Nod
 	u.setupDetail(node)
 	u.updateSessionTools(false)
 	u.setStatus(res.Summary())
+	if line, st, ok := statusLine(node, sql, res); ok {
+		u.setStatusLevel(line+" · "+res.Summary(), st)
+		if st == status.Crit {
+			u.mascot.set(nibbler.Shock)
+		}
+	}
 	u.refreshButtons()
 
 	chart := u.updateChartControls(node)
@@ -186,6 +193,33 @@ func (u *appUI) showResult(sql string, res *resultset.Result, node *querylib.Nod
 	default:
 		u.tabs.Select(u.tabData)
 	}
+}
+
+// statusLine is the traffic light of a query with a status rule, for the
+// status bar: "⚠ Warning: shop: cache_hit_pct = 85.10 (below 99)". Only when
+// the SQL that ran is the query's own (an edited SQL may not fit the rule).
+func statusLine(node *querylib.Node, sql string, res *resultset.Result) (string, status.Status, bool) {
+	if node == nil || node.Status.IsEmpty() || res == nil || !res.HasColumns() || !sqlfmt.Same(sql, node.SQL) {
+		return "", status.Info, false
+	}
+	st, why := status.Evaluate(node.Status, res)
+	var line string
+	switch st {
+	case status.OK:
+		line = "✓ OK"
+	case status.Warn:
+		line = "⚠ Warning: " + why
+	case status.Crit:
+		line = "✖ Critical: " + why
+	case status.Error:
+		line = "Status rule: " + why
+	default:
+		return "", st, false
+	}
+	if (st == status.Warn || st == status.Crit) && node.Status.Message != "" {
+		line += " — " + firstLine(node.Status.Message) // the whole advice is in the report and the Advisor
+	}
+	return line, st, true
 }
 
 // --- history
@@ -224,4 +258,12 @@ func preview(sql string, max int) string {
 		return string([]rune(sql)[:max-1]) + "…"
 	}
 	return sql
+}
+
+// firstLine is the text up to the first line break (trimmed).
+func firstLine(s string) string {
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
 }

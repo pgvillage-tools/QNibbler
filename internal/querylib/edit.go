@@ -130,6 +130,7 @@ func (l *Library) Add(parent, n, after *Node) error {
 	if err := l.checkName(n.Name, parent, nil); err != nil {
 		return err
 	}
+	l.numberNew(n)
 	list := l.siblings(parent)
 	pos := len(*list)
 	for i, s := range *list {
@@ -142,6 +143,33 @@ func (l *Library) Add(parent, n, after *Node) error {
 	(*list)[pos] = n
 	l.reindex()
 	return nil
+}
+
+// numberNew gives the queries of a node that is being added a number of this
+// library: a new query, a copy of one of ours or of a built-in query (a copy
+// is a query of your own) gets the next free number.
+func (l *Library) numberNew(n *Node) {
+	lo, hi := l.idRange()
+	used := map[int]bool{}
+	for _, q := range l.queries() {
+		used[q.QueryID] = true
+	}
+	l.NextID = max(l.NextID, lo)
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		if n.IsFolder() {
+			for _, c := range n.Children {
+				walk(c)
+			}
+			return
+		}
+		if n.QueryID < lo || n.QueryID > hi || used[n.QueryID] {
+			n.QueryID = l.NextID
+			l.NextID++
+		}
+		used[n.QueryID] = true
+	}
+	walk(n)
 }
 
 // Update changes a node's fields (from `with`) and, when newParent differs,
@@ -163,8 +191,11 @@ func (l *Library) Update(n *Node, newParent *Node, with Node) error {
 	if !n.IsFolder() {
 		n.SQL = with.SQL
 		n.GraphType = with.GraphType
-		n.LabCol, n.ValCol = with.LabCol, with.ValCol
+		n.LabCol, n.ValCol, n.ColCol = with.LabCol, with.ValCol, with.ColCol
+		n.Color = with.Color
+		n.Status, n.MinVersion, n.See = with.Status, with.MinVersion, with.See
 		n.Detail = with.Detail
+		// the internal number stays: reports rely on it
 	}
 	if newParent != oldParent {
 		l.remove(n, oldParent)
@@ -223,7 +254,11 @@ func CountQueries(n *Node) int {
 
 // JSON gives the library as it is written to a file.
 func (l *Library) JSON() ([]byte, error) {
-	data, err := json.MarshalIndent(l.Roots, "", "  ")
+	file := struct {
+		NextID  int     `json:"next_id"`
+		Queries []*Node `json:"queries"`
+	}{l.NextID, l.Roots}
+	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return nil, err
 	}
@@ -250,8 +285,16 @@ func (l *Library) Save(force bool) error {
 }
 
 // SaveAs writes the library to a new file and makes it the library's file
-// (used to turn the built-in library into your own).
+// (used to turn the built-in library into your own). The queries of the
+// built-in library become queries of your own, with numbers from 1000.
 func (l *Library) SaveAs(path string) error {
+	if l.builtin {
+		for _, n := range l.queries() {
+			n.QueryID = 0
+		}
+		l.builtin, l.NextID = false, 0
+		l.number()
+	}
 	if err := l.writeTo(path); err != nil {
 		return err
 	}

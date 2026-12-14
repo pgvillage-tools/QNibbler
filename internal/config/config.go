@@ -45,9 +45,9 @@ type Config struct {
 	KeepQueryFile bool `json:"KeepQueryFile,omitempty"`
 	// DefaultReport is the file name offered for the HTML report.
 	DefaultReport string `json:"DefaultReport"`
-	// ReportChecksFile replaces the built-in report checks; empty =
-	// report-checks.json in the data folder, or else the built-in checks.
-	ReportChecksFile string `json:"ReportChecksFile,omitempty"`
+	// LastReport is the title of the report generated last (the Health report
+	// dialog picks it again); built-in reports end in " (built-in)".
+	LastReport string `json:"LastReport,omitempty"`
 	// MaxRows is the most rows kept in the grid (the rest is counted, not kept).
 	MaxRows int `json:"MaxRows"`
 	// StatementTimeoutSeconds stops a statement on the server after this long (0 = never).

@@ -105,7 +105,6 @@ var _ = Describe("Moving over from QNibble 1", func() {
 	It("copies the query file, says so, and leaves the old one", func() {
 		msg := i.migrate(oldDir)
 		Expect(msg).To(ContainSubstring(QueriesFile))
-		Expect(msg).NotTo(ContainSubstring(ChecksFile))
 		data, err := os.ReadFile(i.QueryFile())
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(data)).To(ContainSubstring("mine"))

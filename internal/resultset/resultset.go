@@ -269,6 +269,23 @@ func (r *Result) Subset(keep func(row int) bool) *Result {
 	return out
 }
 
+// Head gives the first n rows (shared, not copied); TotalRows stays, so the
+// result knows it shows only part of the rows.
+func (r *Result) Head(n int) *Result {
+	if n < 0 || n >= len(r.Rows) {
+		return r
+	}
+	out := *r
+	out.Rows = r.Rows[:n]
+	if len(r.Nulls) > n {
+		out.Nulls = r.Nulls[:n]
+	}
+	if out.TotalRows < len(r.Rows) {
+		out.TotalRows = len(r.Rows)
+	}
+	return &out
+}
+
 // RowCSV writes one row as a CSV line, without a header (NULL as an empty field).
 func (r *Result) RowCSV(w io.Writer, row int) error {
 	if row < 0 || row >= len(r.Rows) {

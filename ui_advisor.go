@@ -18,26 +18,58 @@ import (
 	"QNibbler/internal/report"
 )
 
-// The Advisor: a quick check-up of the server. It runs the health report
-// checks that have a status rule (the same SQL, rules and advice) and lists
-// what it sees: "I see this, so look at that", each with a button that opens
-// the matching query in the tree (the check's "see"), or runs the check's own
-// SQL when the library has no such query.
+// The Advisor: a quick check-up of the server. It runs every query of the
+// library that has a status rule (your own and the built-in ones, own first;
+// the same SQL only once) and lists what it sees: "I see this, so look at
+// that", each with a button that opens the query to look further (the
+// query's "see"), or else the query itself.
 
-// advisorDefinition: the report checks with a status rule.
-func advisorDefinition(def *report.Definition) (*report.Definition, int) {
+// advisorDefinition: the queries with a status rule, a chapter per top folder.
+func advisorDefinition(libs ...*querylib.Library) (*report.Definition, int) {
 	out := &report.Definition{Title: "Advisor"}
 	n := 0
-	for _, g := range def.Groups {
-		var keep []report.Check
-		for _, c := range g.Checks {
-			if c.Rule != nil {
-				keep = append(keep, c)
-			}
+	seenLib := map[*querylib.Library]bool{}
+	seenSQL := map[string]bool{}
+	chapter := map[string]int{}
+	for li, lib := range libs {
+		if lib == nil || seenLib[lib] {
+			continue
 		}
-		if len(keep) > 0 {
-			out.Groups = append(out.Groups, report.Group{ID: g.ID, Title: g.Title, Checks: keep})
-			n += len(keep)
+		seenLib[lib] = true
+		look := report.Libraries(lib, nil)
+		if li > 0 && libs[0] != nil && libs[0].Source != querylib.BuiltinSource {
+			look = report.Libraries(libs[0], lib) // paths with "Built-in / "
+		}
+		for _, top := range lib.Roots {
+			var walk func(q *querylib.Node)
+			walk = func(q *querylib.Node) {
+				if q.IsFolder() {
+					for _, c := range q.Children {
+						walk(c)
+					}
+					return
+				}
+				key := strings.Join(strings.Fields(strings.ToLower(q.SQL)), " ")
+				if q.Status == nil || q.Status.IsEmpty() || key == "" || seenSQL[key] || q.QueryID == 0 {
+					return
+				}
+				seenSQL[key] = true
+				d := report.Build(&report.Spec{Title: "Advisor", Chapters: []*report.Chapter{{Title: top.Name,
+					Queries: []*report.Entry{{Query: q.QueryID}}}}}, look)
+				c := d.Groups[0].Checks[0]
+				if c.Problem != "" || c.Query != q {
+					return // a query with parameters, or another query with the same number
+				}
+				i, ok := chapter[top.Name]
+				if !ok {
+					i = len(out.Groups)
+					chapter[top.Name] = i
+					out.Groups = append(out.Groups, report.Group{ID: fmt.Sprintf("g%d", i), Title: top.Name})
+				}
+				out.Groups[i].Checks = append(out.Groups[i].Checks, c)
+				n++
+			}
+			walk(top)
 		}
 	}
 	return out, n
@@ -52,14 +84,9 @@ func (u *appUI) runAdvisor() {
 		u.showLogin(false)
 		return
 	}
-	full, err := report.LoadDefinition(u.checksFile())
-	if err != nil {
-		dialog.ShowError(err, u.w)
-		return
-	}
-	def, total := advisorDefinition(full)
+	def, total := advisorDefinition(u.lib, u.builtin)
 	if total == 0 {
-		dialog.ShowInformation("Advisor", "The report checks have no status rules, so there is nothing to advise on.", u.w)
+		dialog.ShowInformation("Advisor", "No query in the library has a status rule, so there is nothing to advise on.", u.w)
 		return
 	}
 	sess := u.sess
@@ -146,11 +173,16 @@ func (u *appUI) showAdvice(rep *report.Report, total int) {
 		seen.Wrapping = fyne.TextWrapWord
 		rows := container.NewVBox(name, seen)
 		if f.Advice != "" {
-			adv := widget.NewLabel("→ " + f.Advice)
+			// the arrow in its own column, so every line of the advice lines up
+			adv := widget.NewLabel(f.Advice)
 			adv.Wrapping = fyne.TextWrapWord
-			rows.Add(adv)
+			arrow := widget.NewLabel("→")
+			rows.Add(container.NewBorder(nil, nil, container.NewVBox(arrow), nil, adv))
 		}
-		target := u.lib.Locate(f.Check.See)
+		target := f.Check.SeeQuery
+		if target == nil {
+			target = f.Check.Query
+		}
 		label := "Look at it"
 		if target != nil {
 			label = "Open: " + target.Name
@@ -188,19 +220,13 @@ func (u *appUI) showAdvice(rep *report.Report, total int) {
 	u.setStatus(headline)
 }
 
-// lookAt opens the query that belongs to a finding: the library query named
-// by the check, or else the check's own SQL in the editor.
+// lookAt opens the query that belongs to a finding: the query to look
+// further, or the query itself; else the check's SQL in the editor.
 func (u *appUI) lookAt(f report.CheckResult, target *querylib.Node) {
-	if target != nil {
+	if target != nil && (u.lib.Get(target.ID()) == target || u.isBuiltin(target)) {
 		u.reveal(target)
 		u.openQuery(target)
 		return
-	}
-	if f.Check.See != "" {
-		if n := querylib.Starter().Locate(f.Check.See); n != nil {
-			u.lookAtPath(f.Check.See)
-			return
-		}
 	}
 	u.current = nil
 	u.tree.UnselectAll()

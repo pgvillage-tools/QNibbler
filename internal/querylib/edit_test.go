@@ -79,9 +79,17 @@ var _ = Describe("Editing the query tree", func() {
 		Expect(CountQueries(main)).To(Equal(2))
 	})
 
-	It("keeps the query_id of a QNibble 1 query when it is edited", func() {
-		Expect(l.Update(a, main, Node{Name: "A", SQL: "select 1", Type: "t", GraphType: "bar", ValCol: 1})).To(Succeed())
-		Expect(a.QueryID).To(Equal("M-1"))
+	It("keeps the internal number of a query when it is edited, renamed or moved", func() {
+		id := a.QueryID
+		Expect(id).To(BeNumerically(">=", 1000))
+		Expect(l.Update(a, other, Node{Name: "A2", SQL: "select 11", Type: "t", GraphType: "bar", ValCol: 1})).To(Succeed())
+		Expect(a.QueryID).To(Equal(id))
+	})
+
+	It("keeps the heatmap columns and the colour when a query is edited", func() {
+		Expect(l.Update(a, main, Node{Name: "A", SQL: "select 1", GraphType: "heatmap", LabCol: 0, ColCol: 1, ValCol: 2, Color: "green"})).To(Succeed())
+		Expect(a.ColCol).To(Equal(1))
+		Expect(a.Color).To(Equal("green"))
 	})
 
 	It("deletes a folder with its queries", func() {
@@ -114,7 +122,7 @@ var _ = Describe("Editing the query tree", func() {
 		It("reads back every field of a query", func() {
 			l2, _ := Load(p)
 			n := l2.Get("Main\x1fA")
-			Expect(n.QueryID).To(Equal("M-1"))
+			Expect(n.QueryID).To(Equal(1000), "the QNibble 1 id became the first own number")
 			Expect(n.Type).To(Equal("t"))
 			Expect(n.Graph()).To(Equal("bar"))
 			Expect(n.ValCol).To(Equal(1))

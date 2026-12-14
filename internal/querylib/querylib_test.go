@@ -69,7 +69,7 @@ var _ = Describe("A QNibble 1 query file", func() {
 		n := l.Get(kids[0])
 		Expect(n.Graph()).To(Equal("pie"))
 		Expect(n.ValCol).To(Equal(1))
-		Expect(n.QueryID).To(Equal("Q1"))
+		Expect(n.QueryID).To(BeNumerically(">=", 1000), "a QNibble 1 text id becomes a number")
 	})
 
 	It("gives nothing for an unknown folder", func() {

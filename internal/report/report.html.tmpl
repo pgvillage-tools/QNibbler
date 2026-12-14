@@ -65,7 +65,7 @@
   .check-head .time { color: var(--muted); font-size: 12px; margin-left: auto; }
   .explain { color: var(--muted); margin: 4px 0 10px; }
   .reason { margin: 8px 0; padding: 8px 12px; border-radius: 6px; background: var(--card); border-left: 4px solid var(--c); }
-  .reason .advice { display: block; color: var(--muted); }
+  .reason .advice { display: block; color: var(--muted); white-space: pre-line; }
   .empty { color: var(--muted); font-style: italic; }
   .scroll { overflow-x: auto; max-width: 100%; }
   details.sql summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; }
@@ -74,6 +74,10 @@
   svg.chart .tick, svg.chart .axis-title, svg.chart .muted { fill: var(--muted); font-size: 11px; }
   svg.chart .label { fill: var(--fg); font-size: 12px; }
   svg.chart .value { fill: var(--muted); font-size: 11px; }
+  svg.chart .heat-empty { fill: none; stroke: var(--line); stroke-width: 1; }
+  .subtitle { color: var(--muted); font-size: 18px; margin: 4px 0 0; }
+  .intro { margin: 10px 0 14px; max-width: 900px; white-space: pre-line; }
+  .see { color: var(--muted); margin: 6px 0; }
   tr.js-hidden { display: none; }
   .toggle-btn, .filter-btn { margin-top: 8px; padding: 6px 16px; background: var(--brand); color: #fff; border: 0;
                              border-radius: 5px; cursor: pointer; font-size: 13.5px; }
@@ -94,6 +98,7 @@
 <header>
   <a href="https://www.nibble-it.nl"><img src="https://www.nibble-it.nl/wp-content/uploads/2024/11/nibble-logo.png" alt="Nibble-IT" onerror="this.style.display='none'"></a>
   <h1 id="toc">{{.Title}}</h1>
+  {{with .Subtitle}}<p class="subtitle">{{.}}</p>{{end}}
 </header>
 <hr>
 <table class="meta">
@@ -104,12 +109,16 @@
   <tr><td>Connect string used</td><td><code>{{.Meta.Connection}}</code></td></tr>
 </table>
 
+{{with .Intro}}<div class="intro">{{.}}</div>{{end}}
 {{$overall := .Overall}}
 <h2>Health summary</h2>
-<div class="overall {{$overall.Class}}">
+{{if .Unrated}}<div class="overall info">
+  <span class="big">For information</span>
+  <span class="explain">{{plural (.Count 0) "query" "queries"}}, none with a status rule{{with .Count 2}}; {{.}} skipped{{end}}</span>
+</div>{{else}}<div class="overall {{$overall.Class}}">
   <span class="big">{{if eq $overall.String "Critical"}}Needs attention now{{else if eq $overall.String "Warning"}}Some things to look at{{else if eq $overall.String "Error"}}Some checks failed{{else}}All checks passed{{end}}</span>
-  <span class="explain">{{.Count 5}} critical, {{.Count 3}} warnings, {{.Count 4}} failed, {{.Count 1}} passed</span>
-</div>
+  <span class="explain">{{.Count 5}} critical, {{plural (.Count 3) "warning" "warnings"}}, {{.Count 4}} failed, {{.Count 1}} passed</span>
+</div>{{end}}
 <div class="cards">
 {{range statuses}}<div class="card {{.Class}}"><div class="n">{{$.Count .}}</div><div class="t">{{.String}}</div></div>
 {{end}}</div>
@@ -131,6 +140,7 @@
 
 {{range $gi, $g := .Groups}}
 <h2 id="{{$g.Group.ID}}">&#8614; {{add $gi 1}}. {{$g.Group.Title}}</h2>
+{{with $g.Group.Intro}}<div class="intro">{{.}}</div>{{end}}
 {{range $c := $g.Checks}}
 <section class="check {{$c.Status.Class}}" id="{{$c.Anchor}}">
   <div class="check-head">
@@ -141,10 +151,12 @@
   {{with $c.Check.Explain}}<div class="explain">{{.}}</div>{{end}}
   {{if $c.Reason}}<div class="reason {{$c.Status.Class}}">{{$c.Reason}}{{with $c.Advice}}<span class="advice">{{.}}</span>{{end}}</div>{{end}}
   {{if $c.Err}}<pre>{{$c.Err}}</pre>{{end}}
-  {{with $res := $c.Result}}
+  {{if and $c.Check.See (or (eq $c.Status.String "Warning") (eq $c.Status.String "Critical"))}}<div class="see">Look further: {{$c.Check.See}}</div>{{end}}
+  {{with $res := $c.Shown}}
     {{if $res.HasColumns}}
       {{if $res.Rows}}
       {{chart $c}}
+      {{if $c.Check.ShowsTable}}
       {{$num := numcols $res}}
       <div class="table-container">
       <div class="scroll"><table>
@@ -154,12 +166,13 @@
         {{end}}</tbody>
       </table></div>
       {{if $res.Truncated}}<div class="explain">Showing {{thousands (len $res.Rows)}} of {{thousands $res.TotalRows}} rows.</div>{{end}}
-      <button class="toggle-btn">Show more</button>
+      <button class="toggle-btn" data-total="{{$res.TotalRows}}">Show more</button>
       </div>
+      {{end}}
       {{else}}<div class="empty">No rows.</div>{{end}}
     {{else}}<div class="empty">{{$res.Tag}}</div>{{end}}
   {{end}}
-  <details class="sql"><summary>SQL</summary><pre>{{trimsql $c.Check.SQL}}</pre></details>
+  {{with $c.Check.SQL}}<details class="sql"><summary>SQL</summary><pre>{{trimsql .}}</pre></details>{{end}}
 </section>
 {{end}}
 {{end}}
@@ -177,12 +190,14 @@ document.querySelectorAll('.table-container').forEach(function (box) {
   var btn = box.querySelector('.toggle-btn');
   if (rows.length <= 10) { btn.style.display = 'none'; return; }
   rows.forEach(function (r, i) { if (i >= 10) r.classList.add('js-hidden'); });
-  btn.textContent = 'Show all ' + rows.length + ' rows';
+  var total = parseInt(btn.dataset.total, 10) || rows.length;
+  var label = total > rows.length ? 'Show ' + rows.length + ' of ' + total + ' rows' : 'Show all ' + rows.length + ' rows';
+  btn.textContent = label;
   btn.addEventListener('click', function () {
     var open = btn.dataset.open === '1';
     rows.forEach(function (r, i) { if (i >= 10) r.classList.toggle('js-hidden', open); });
     btn.dataset.open = open ? '0' : '1';
-    btn.textContent = open ? 'Show all ' + rows.length + ' rows' : 'Show less';
+    btn.textContent = open ? label : 'Show less';
   });
 });
 var f = document.getElementById('only-findings');

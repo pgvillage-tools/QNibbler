@@ -12,23 +12,59 @@ import (
 	"QNibbler/internal/resultset"
 )
 
-// chartHTML draws the chart of a check as inline SVG ("" when there is none).
+// chartHTML draws the chart of a check as inline SVG ("" when there is none,
+// or when the report entry shows only the table).
 func chartHTML(cr CheckResult) template.HTML {
-	if cr.Check.Chart == nil || cr.Result == nil {
+	c := cr.Check.Chart
+	if c == nil || cr.Result == nil || !cr.Check.ShowsChart() {
 		return ""
 	}
-	labels, values, err := cr.Result.Series(cr.Check.Chart.Label, cr.Check.Chart.Value)
-	if err != nil {
+	res := cr.Shown
+	if res == nil {
+		res = cr.Result
+	}
+	if c.Value < 0 || c.Value >= len(res.Columns) || c.Label < 0 || c.Label >= len(res.Columns) {
 		return ""
 	}
-	if cr.Check.Chart.Type == "pie" {
+	if c.Type == "heatmap" {
+		if c.Col < 0 || c.Col >= len(res.Columns) || c.Col == c.Label {
+			return ""
+		}
+		var rows, cols []string
+		var vals []float64
+		for r := range res.Rows {
+			v, ok := resultset.ParseNumber(res.Cell(r, c.Value))
+			if res.IsNull(r, c.Value) || !ok {
+				continue
+			}
+			rows = append(rows, heatLabel(res, r, c.Label))
+			cols = append(cols, heatLabel(res, r, c.Col))
+			vals = append(vals, v)
+		}
+		h, err := chart.BuildHeat(rows, cols, vals)
+		if err != nil {
+			return ""
+		}
+		return template.HTML(HeatSVG(h, res.Columns[c.Value], res.Columns[c.Label], res.Columns[c.Col], c.Color))
+	}
+	labels, values, err := res.Series(c.Label, c.Value)
+	if err != nil || len(values) == 0 {
+		return ""
+	}
+	switch c.Type {
+	case "pie":
 		return template.HTML(PieSVG(labels, values))
+	case "line":
+		return template.HTML(LineSVG(labels, values, res.Columns[c.Value], c.Color))
 	}
-	var max float64
-	if cr.Check.Chart.Max != nil {
-		max = *cr.Check.Chart.Max
+	return template.HTML(BarSVG(labels, values, res.Columns[c.Value], c.Color))
+}
+
+func heatLabel(res *resultset.Result, r, c int) string {
+	if res.IsNull(r, c) {
+		return "(null)"
 	}
-	return template.HTML(BarSVG(labels, values, cr.Result.Columns[cr.Check.Chart.Value], max))
+	return res.Cell(r, c)
 }
 
 func shorten(s string, max int) string {
@@ -39,10 +75,9 @@ func shorten(s string, max int) string {
 	return string(r[:max-1]) + "…"
 }
 
-// BarSVG draws horizontal bars (readable with long labels), at most 25. A
-// max above 0 fixes the end of the axis (100 for percentages), so small
-// values look small.
-func BarSVG(labels []string, values []float64, valueName string, max float64) string {
+// BarSVG draws horizontal bars (readable with long labels), at most 25, in
+// the palette colour colour ("" is blue).
+func BarSVG(labels []string, values []float64, valueName, colour string) string {
 	const maxBars = 25
 	if len(values) > maxBars {
 		labels, values = labels[:maxBars], values[:maxBars]
@@ -56,11 +91,7 @@ func BarSVG(labels []string, values []float64, valueName string, max float64) st
 		bottomH = 24
 	)
 	plotW := float64(width - labelW - right)
-	scaleValues := values
-	if max > 0 {
-		scaleValues = append(append([]float64(nil), values...), max)
-	}
-	sc := chart.NiceScale(scaleValues, 5)
+	sc := chart.ValueScale(valueName, values, 5)
 	height := top + rowH*len(values) + bottomH
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" width="%d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
@@ -82,7 +113,7 @@ func BarSVG(labels []string, values []float64, valueName string, max float64) st
 		fmt.Fprintf(&b, `<text x="%d" y="%d" class="label" text-anchor="end"><title>%s</title>%s</text>`,
 			labelW-8, y+rowH/2+4, html.EscapeString(labels[i]), html.EscapeString(shorten(labels[i], 32)))
 		fmt.Fprintf(&b, `<rect x="%.1f" y="%d" width="%.1f" height="%d" rx="3" fill="%s"><title>%s: %s</title></rect>`,
-			xa, y+4, w, rowH-8, chart.Hex(chart.Color(0)), html.EscapeString(labels[i]), html.EscapeString(num(v)))
+			xa, y+4, w, rowH-8, chart.Hex(chart.ColorByName(colour)), html.EscapeString(labels[i]), html.EscapeString(num(v)))
 		fmt.Fprintf(&b, `<text x="%.1f" y="%d" class="value">%s</text>`, xb+6, y+rowH/2+4, chart.FormatValue(v))
 	}
 	b.WriteString(`</svg>`)
@@ -126,6 +157,110 @@ func PieSVG(labels []string, values []float64) string {
 		fmt.Fprintf(&b, `<rect x="%d" y="%d" width="14" height="14" rx="3" fill="%s"/>`, legX, y, chart.Hex(s.Color))
 		fmt.Fprintf(&b, `<text x="%d" y="%d" class="label">%s <tspan class="muted">%s · %.1f%%</tspan></text>`,
 			legX+22, y+12, html.EscapeString(shorten(s.Label, 36)), chart.FormatValue(s.Value), 100*s.Share)
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
+}
+
+// LineSVG draws the values in the order of the result as a line with dots,
+// in the palette colour colour; at most 25 labels are written under the axis.
+func LineSVG(labels []string, values []float64, valueName, colour string) string {
+	const (
+		width  = 720
+		height = 300
+		left   = 70
+		right  = 20
+		top    = 28
+		bottom = 56
+	)
+	n := len(values)
+	if n == 0 {
+		return ""
+	}
+	sc := chart.ValueScale(valueName, values, 5)
+	plotW, plotH := float64(width-left-right), float64(height-top-bottom)
+	x := func(i int) float64 {
+		if n == 1 {
+			return float64(left) + plotW/2
+		}
+		return float64(left) + plotW*float64(i)/float64(n-1)
+	}
+	y := func(v float64) float64 { return float64(top) + plotH*(1-sc.Pos(v)) }
+	col := chart.Hex(chart.ColorByName(colour))
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" width="%d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
+		width, height, width, html.EscapeString(valueName))
+	fmt.Fprintf(&b, `<text x="%d" y="16" class="axis-title">%s</text>`, left, html.EscapeString(valueName))
+	for _, t := range sc.Ticks() {
+		fmt.Fprintf(&b, `<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" class="grid"/>`, left, y(t), width-right, y(t))
+		fmt.Fprintf(&b, `<text x="%d" y="%.1f" class="tick" text-anchor="end">%s</text>`, left-6, y(t)+4, chart.FormatValue(t))
+	}
+	step := 1
+	if n > 25 {
+		step = (n + 24) / 25
+	}
+	for i := 0; i < n; i += step {
+		fmt.Fprintf(&b, `<text class="tick" text-anchor="end" transform="translate(%.1f %d) rotate(-35)">%s</text>`,
+			x(i)+4, height-bottom+16, html.EscapeString(shorten(labels[i], 14)))
+	}
+	var pts strings.Builder
+	for i, v := range values {
+		fmt.Fprintf(&pts, "%.1f,%.1f ", x(i), y(v))
+	}
+	fmt.Fprintf(&b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="2" stroke-linejoin="round"/>`, strings.TrimSpace(pts.String()), col)
+	if n <= 100 {
+		for i, v := range values {
+			fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="3" fill="%s"><title>%s: %s</title></circle>`,
+				x(i), y(v), col, html.EscapeString(labels[i]), html.EscapeString(num(v)))
+		}
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
+}
+
+// HeatSVG draws a heatmap grid: rows down, columns across, the colour of a
+// cell from light (low) to full (high).
+func HeatSVG(h *chart.Heat, valueName, rowName, colName, colour string) string {
+	const (
+		left = 160
+		top  = 70
+		maxW = 720
+	)
+	cell := 28
+	if w := (maxW - left) / len(h.Cols); w < cell {
+		cell = w
+	}
+	if cell < 10 {
+		cell = 10
+	}
+	cellH := 22
+	width := left + cell*len(h.Cols) + 10
+	height := top + cellH*len(h.Rows) + 10
+	base := chart.ColorByName(colour)
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" width="%d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
+		width, height, width, html.EscapeString(valueName))
+	fmt.Fprintf(&b, `<text x="0" y="16" class="axis-title">%s by %s (rows) and %s (columns)</text>`,
+		html.EscapeString(valueName), html.EscapeString(rowName), html.EscapeString(colName))
+	for c, name := range h.Cols {
+		fmt.Fprintf(&b, `<text class="tick" transform="translate(%d %d) rotate(-45)">%s</text>`,
+			left+c*cell+cell/2, top-6, html.EscapeString(shorten(name, 10)))
+	}
+	for r, name := range h.Rows {
+		y := top + r*cellH
+		fmt.Fprintf(&b, `<text x="%d" y="%d" class="label" text-anchor="end"><title>%s</title>%s</text>`,
+			left-8, y+cellH/2+4, html.EscapeString(name), html.EscapeString(shorten(name, 22)))
+		for c := range h.Cols {
+			v, ok := h.Value(r, c)
+			if !ok {
+				fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" class="heat-empty"/>`, left+c*cell+1, y+1, cell-2, cellH-2)
+				continue
+			}
+			col := chart.HeatColor(base, h.Share(v))
+			fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="2" fill="%s" fill-opacity="%.2f"><title>%s · %s: %s</title></rect>`,
+				left+c*cell+1, y+1, cell-2, cellH-2, chart.Hex(col), float64(col.A)/255,
+				html.EscapeString(name), html.EscapeString(h.Cols[c]), html.EscapeString(num(v)))
+		}
 	}
 	b.WriteString(`</svg>`)
 	return b.String()

@@ -1,5 +1,5 @@
 // Package datadir finds QNibbler's data folder: the place of the query library
-// (queries.json) and of your own report checks (report-checks.json). It is one
+// (queries.json) and of your own reports (reports.json). It is one
 // shared folder per computer, so every user of QNibbler works with the same
 // queries (no passwords are stored there; each user keeps his own .pgpass and
 // his own settings). In this order:
@@ -38,7 +38,7 @@ const (
 // File names in the data folder.
 const (
 	QueriesFile = "queries.json"
-	ChecksFile  = "report-checks.json"
+	ReportsFile = "reports.json"
 )
 
 // Info is the data folder chosen for this session.
@@ -53,8 +53,8 @@ type Info struct {
 // QueryFile is the shared query library.
 func (i Info) QueryFile() string { return filepath.Join(i.Dir, QueriesFile) }
 
-// ChecksFile is the shared report check file.
-func (i Info) ChecksFile() string { return filepath.Join(i.Dir, ChecksFile) }
+// ReportsFile is the shared report file (the reports of the Report builder).
+func (i Info) ReportsFile() string { return filepath.Join(i.Dir, ReportsFile) }
 
 // FilePerm and DirPerm: the rights new files and folders are created with
 // (group-writable in the shared folder).
@@ -99,14 +99,15 @@ func Find() Info {
 	return i
 }
 
-// migrate copies queries.json and report-checks.json from the old data
-// folder when the new one does not have them yet. The old files stay.
+// migrate copies queries.json from the old data folder when the new one does
+// not have it yet. The old file stays. (QNibble also had report-checks.json;
+// reports are built from the query library since 2.10.0, so it is not copied.)
 func (i Info) migrate(oldDir string) string {
 	if SamePath(oldDir, i.Dir) {
 		return ""
 	}
 	var copied []string
-	for _, name := range []string{QueriesFile, ChecksFile} {
+	for _, name := range []string{QueriesFile} {
 		from, to := filepath.Join(oldDir, name), filepath.Join(i.Dir, name)
 		if exists(from) && !exists(to) {
 			if err := i.Copy(from, to); err == nil {

@@ -50,7 +50,7 @@ report. Your existing `config.json` and `queries.json` keep working.
 - The report file is written completely (via a temporary file) before it is opened.
 
 **New features**
-- **Built-in starter library**: 36 DBA queries in 7 folders (activity, storage,
+- **Built-in starter library**: 51 DBA queries in 7 folders (activity, storage,
   performance, vacuum, replication, security), many with a chart, plus a *QNibbler
   demo* folder with 2 demo queries (one a heatmap). It is used until
   the first change, which saves it as the shared query library.
@@ -76,7 +76,8 @@ report. Your existing `config.json` and `queries.json` keep working.
   rows and last vacuum; pick a schema in the top bar (with its number of orange and red
   tables) or click it to zoom in; zoomed in, click a table for a panel with its
   vacuum and analyze history, scans and rows written; right-click a table for its indexes.
-- **Advisor**: a quick check-up of the server ("I see this, so look at that"), with a
+- **Advisor**: a quick check-up of the server ("I see this, so look at that"): it runs
+  every query of the library with a status rule (yours and the built-in ones), with a
   button per finding that opens the query to look at.
 - **Explain** shows the query plan visually: the steps with their share of the cost,
   the heaviest in red, and findings in plain language (slow scans, wrong estimates,
@@ -96,6 +97,7 @@ report. Your existing `config.json` and `queries.json` keep working.
   A **heatmap** takes three columns: rows, columns and a value (e.g. day, hour, count),
   as a grid in one colour from light (low) to dark (high); empty cells have no value.
   The numbers show in the cells when they fit; point at a cell for its value.
+  A column whose name says percent (`pct`, `percent`, `%`) gets an axis up to 100.
   Bar, line and heatmap charts take a **colour** from the chart palette (Blue, Orange,
   Green, Red, Purple, Teal, Ochre, Pink, Slate, Brown), stored per query.
 - **Auto-refresh**: "Refresh every 5 / 10 / 30 / 60 s" keeps the last query live
@@ -108,11 +110,15 @@ report. Your existing `config.json` and `queries.json` keep working.
 - **Format SQL**: one click lays out the SQL (new lines, indents, keywords in
   capitals) in the SQL tab or the edit dialog; the query itself never changes.
 - **History** of everything you ran, with result and time; click to load again.
-- **Health report**: 32 checks in 7 chapters with a **status per check** (OK,
-  warning, critical, error, skipped) and a health summary at the top,
-  a list of findings with advice, charts, collapsible SQL, "show only findings",
-  dark mode and print layout. Checks the user may not run (e.g. `pg_hba_file_rules`
-  without superuser) are marked *skipped* instead of breaking the report.
+- **Reports** from the query library: the built-in *Health report* (31 queries in 7
+  chapters) and *Quick check* (10 queries), and your own, made in the **Report
+  builder** (*Report › Report builder…*): chapters of queries, each shown as table,
+  chart or both, with its own title, a row limit and if you like its own status rule.
+  The HTML report has a **status per query** (OK, warning, critical, error, skipped), a
+  health summary at the top, a list of findings with advice and where to look further,
+  charts (bar, donut, line, heatmap, in the query's colour), collapsible SQL, "show only
+  findings", dark mode and print layout. Queries the user may not run (e.g.
+  `pg_hba_file_rules` without superuser) are marked *skipped* instead of breaking it.
 
 ## Building
 
@@ -137,7 +143,7 @@ bash build/package.sh 2.0.0 mac  # one target
 ## Tests
 
 The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers
-(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 457 specs in 18 packages;
+(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 527 specs in 19 packages;
 they need no database and no screen, and run in about a second:
 
 ```sh
@@ -163,8 +169,8 @@ Writing specs (lessons from pgdemo and this conversion):
 
 | Package | Specs | What they check |
 |---|---|---|
-| QNibbler (main) | 20 | result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation |
-| `internal/chart` | 32 | axis scales and ticks; number formats; pie slices and the donut; the heatmap grid (order, numeric sort, empty cells, sums, limits), its colour and text colour; the colour names |
+| QNibbler (main) | 52 | result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation; the status rule in the edit dialog (read and built back, refusals, versions, in words); the traffic light in the status bar; the Report builder (tree ids, labels, search, counting in words, the first line of the advice, the title of a copy, an own rule copied from the query, rules compared); the delete warning for queries in a report; the Advisor (own and built-in rules, each SQL once, look further) |
+| `internal/chart` | 35 | axis scales and ticks; number formats; pie slices and the donut; the heatmap grid (order, numeric sort, empty cells, sums, limits), its colour and text colour; the colour names; the 0–100 axis of percentage columns |
 | `internal/config` | 6 | a QNibble 1 settings file, the defaults, no password written, the copy from the old app folder |
 | `internal/connlist` | 11 | saved connections: names, find by place, replace, colours, the file without password and with its rights |
 | `internal/datadir` | 13 | the shared data folder per system, the order of finding it, the fallback with a warning, copying, moving over from QNibble 1 |
@@ -175,10 +181,11 @@ Writing specs (lessons from pgdemo and this conversion):
 | `internal/pg` | 9 | booleans in cells, the quoted connection string, the password hidden |
 | `internal/plan` | 18 | estimated, analyzed, nested and disk-sort plans: shares, findings, advice; parse errors; filter columns (1 spec only prints, with `DUMP=1`) |
 | `internal/pulse` | 19 | rates between samples, tile levels, a standby, the history, number formats, every tile opens a built-in query |
-| `internal/querylib` | 33 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library, QNibble 1 files, finding a query, heatmap fields |
-| `internal/report` | 21 | the default checks, rules (thresholds, text, rows, t/f), a full run with a fake database, the HTML (escaped), a cancelled run, check definitions |
+| `internal/querylib` | 53 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library (53 queries, rules, look further), QNibble 1 files, finding a query, heatmap fields; internal numbers (from 1000, text ids, duplicates, next_id, copies, deleted numbers, the built-in 1–999); the status, min_version and see fields |
+| `internal/status` | 10 | status rules: the column by name or position, thresholds, rows, OK and Info, the JSON form; an empty rule is Info; statuses |
+| `internal/report` | 43 | the built-in reports (chapters, every query in the library and able to run, look further); building a report from the libraries (own first, title, show, rows, status of an entry, removed queries, parameters); rules; a full run with a fake database, the HTML (escaped, subtitle, introductions, line chart and heatmap, table or chart only, rows shown but all rated, "For information", "1 warning"); a cancelled run; the report file (empty, saved, .bak, changed on disk, which reports use a query, refused files) |
 | `internal/resultset` | 30 | cells and CSV, chart series, summaries, sorting, TSV/JSON/Excel export, Excel column names, a subset |
-| `internal/sqlfmt` | 115 | every shipped query (built-in library and health checks) formats the same twice; layout; literals and comments kept; odd input; `Same`; SELECT column names; `$1` parameters |
+| `internal/sqlfmt` | 98 | every shipped query (the built-in library) formats the same twice; layout; literals and comments kept; odd input; `Same`; SELECT column names; `$1` parameters |
 | `internal/sqlguard` | 38 | read or write for 35 statements (comments, literals, dollar quotes, side-effect functions); statement counting |
 | `internal/treemap` | 36 | squarified layout (areas, no overlap, inside, square enough); grouping and the smaller tables; colours by dead rows; words; the schema selector; the table panel |
 
@@ -190,24 +197,26 @@ Writing specs (lessons from pgdemo and this conversion):
 2. **Pick a query** in the tree. With *Run on click* ticked (the default, as in
    version 1) a read-only query runs at once; otherwise press **Run**.
 3. **Data** tab: the result. **Chart** tab: the chart. **History** tab: what you ran.
-4. **Health report…** writes the HTML report and opens it in the browser.
+4. **Health report…** picks a report, writes it as HTML and opens it in the browser.
 
-Menus: *File* (open, reload, or save the query file and report checks; settings),
+Menus: *File* (open or reload the query file; the data folder; settings),
 *Database*, *Query* (run, explain, stop, export), *Report*, *Help*.
 
 ## The query file
 
-The same JSON format as version 1, one optional field added (`description`):
+The format of version 1 with optional fields added, inside an object that remembers the
+highest internal query number handed out (a plain list, as in version 1, is read too):
 
 ```json
-[
+{ "next_id": 1001, "queries": [
   { "name": "Activity", "children": [
       { "name": "Connections per state",
+        "query_id": 1000,
         "description": "Shown above the SQL in the SQL tab.",
         "sql": "select state, count(*) from pg_stat_activity group by 1",
         "graph": "pie", "labelcol": 0, "valcol": 1 }
   ]}
-]
+]}
 ```
 
 | Field | Meaning |
@@ -219,8 +228,10 @@ The same JSON format as version 1, one optional field added (`description`):
 | `colcol` | Heatmap only: the column number of the heatmap columns. |
 | `color` | Bar, line, heatmap: `blue` (default), `orange`, `green`, `red`, `purple`, `teal`, `ochre`, `pink`, `slate` or `brown`. |
 | `type`, `description` | Free text, shown above the SQL. |
-
-A `query_id` from QNibble 1 files is kept when the file is saved, but not shown or used.
+| `status` | The traffic light of the result: `{"column": "dead_pct", "warn_above": 20, "crit_above": 50, "message": "advice"}`. Also `warn_below` / `crit_below`, `warn_equals` / `crit_equals` (text), `warn_if_rows` / `crit_if_rows`, `warn_above_rows`. Shown in the status bar after running; reports and the Advisor use it. Set it in the edit dialog under *Status*. |
+| `min_version` | The query needs at least this PostgreSQL version (`server_version_num`, e.g. `150000`). |
+| `see` | The internal number of a broader query to look further (chosen by name in the edit dialog). |
+| `query_id` | An internal number, never shown: reports refer to queries by it. Built-in queries have fixed numbers 1–999, own queries get numbers from 1000. QNibbler assigns them; a number never changes and is never handed out twice. On loading, missing numbers are filled in and duplicates and QNibble 1 text ids (`"M-1"`) repaired, written on the next save. |
 
 ### Master-detail (drill-down)
 
@@ -287,7 +298,7 @@ before overwriting the other's change.
 
 ## Data folder
 
-The query library (`queries.json`) and your own report checks (`report-checks.json`)
+The query library (`queries.json`) and your own reports (`reports.json`)
 belong to the computer, not to one user: every user of QNibbler on a computer works
 with the same queries (they never contain passwords; each user keeps his own
 `.pgpass` and his own settings). They are in one shared data folder per computer:
@@ -320,33 +331,53 @@ with the same queries (they never contain passwords; each user keeps his own
 - *File > Open data folder* opens it; *Help > About* shows which folder and files are used.
   *Settings > Query file* can still point to another file (empty = the shared one).
 
-## The health report
+## Reports
 
-The checks are data: *File > Edit report checks…* writes the built-in set as
-`report-checks.json` in the data folder; edit it and every report on this computer
-uses it (delete it to go back to the built-in checks).
+A report is a list of chapters with queries from the query library. QNibbler has two
+built-in reports, read-only: **Health report** (the full check-up: database
+information, settings, storage, security, performance, vacuum, replication and WAL)
+and **Quick check** (server, activity, maintenance and WAL: what hurts soonest).
+
+**Report › Report builder…** makes your own: *Duplicate* a built-in report or start
+with *New*; add chapters; *Add queries…* (tick them, search on words of the name,
+folder or description); move them with ↑ ↓ (also into the chapter before or after).
+Select a query for how the report shows it:
+
+- **Show**: table, chart or both (both is the default when the query has a chart);
+- **Rows**: the most rows shown (empty = all); the status still looks at every row;
+- **Title**: instead of the query's name;
+- **Status**: the query's own rule, or an own rule in this report only (it starts as
+  a copy of the query's rule; the columns are offered as in the edit dialog).
+
+*Show in main window* opens and runs the query there; queries are changed in the main
+window, not in the builder. Select the report itself for its title, subtitle and introduction, a chapter for its
+title and introduction. *Run report…* opens *Report › Health report…* with this report.
+
+The reports are saved in `reports.json` in the data folder (shared like the query
+library, with a `.bak` of the file as it was before your first change in a session):
 
 ```json
-{ "title": "Database health report",
-  "groups": [
-    { "id": "performance", "title": "Performance", "checks": [
-        { "title": "DB cache hit ratio",
-          "explain": "Share of reads served from memory.",
-          "sql": "select datname, round(100.0*blks_hit/nullif(blks_hit+blks_read,0),2) from pg_stat_database",
-          "status": { "col": 1, "warn_below": 99, "crit_below": 90,
-                      "message": "Check shared_buffers." },
-          "chart": { "type": "bar", "label": 0, "value": 1 },
-          "min_version": 130000 }
-    ]}
-  ]}
+{ "reports": [
+  { "title": "Weekly check – Acme", "subtitle": "Production", "intro": "…",
+    "chapters": [
+      { "title": "Vacuum", "intro": "",
+        "queries": [
+          { "query": 46 },
+          { "query": 1004, "show": "table", "rows": 20, "title": "Tables with dead rows",
+            "status": { "column": "dead_pct", "warn_above": 10 } } ] } ] } ] }
 ```
 
-Status rules (on column `col` of every row; the worst row counts):
-`warn_above`, `crit_above`, `warn_below`, `crit_below` (numbers),
-`warn_equals`, `crit_equals` (text, case-insensitive),
-`warn_if_rows`, `crit_if_rows` (any row is a finding), `warn_above_rows` (more than *n* rows).
-Without a rule a check is *Info*. `min_version` skips a check on older servers
-(`server_version_num`, e.g. 150000 for PostgreSQL 15).
+`query` is the internal number of a query (`query_id` in the query file): QNibbler
+looks in your own library first, then in the built-in one. A query that was deleted
+shows as *A query of this chapter is no longer in the library*; deleting a query that
+a report uses names those reports first. Queries with `{name}` parameters need a row of
+a master query and cannot run in a report. The status rules are those of the query
+file (see `status` above); a query without a rule is *Info*. A report in which no query
+has a rule says *For information* at the top instead of a verdict. `min_version` of a query
+skips it on older servers.
+
+Earlier versions had *File > Edit report checks…* and a `report-checks.json`; since
+2.10.0 reports are built from the query library and that file is no longer read.
 
 ## Settings
 
@@ -357,7 +388,7 @@ Windows `%AppData%\QNibbler\`, Linux `~/.config/QNibbler/`). *File > Settings…
 |---|---|---|
 | `QueryFile` | empty | query tree; empty = `queries.json` in the data folder |
 | `DefaultReport` | `~/QNibbler-report.html` | report file name offered |
-| `ReportChecksFile` | empty | report checks; empty = `report-checks.json` in the data folder, else built-in |
+| `LastReport` | | the report generated last, picked again in *Health report…* |
 | `MaxRows` | 5000 | rows kept in the grid |
 | `StatementTimeoutSeconds` | 120 | server-side timeout, 0 = none |
 | `AllowWrites` | false | start sessions writable |
@@ -392,8 +423,9 @@ internal/plan               EXPLAIN (FORMAT JSON): steps, shares, findings, text
 internal/nibbler            the Nibbler: About animation and status bar mascot
 internal/sqlfmt             SQL layout (Format button); checks the query stays the same
 internal/querylib           query tree + starter.json
-internal/report             health checks (checks.json), status rules, HTML + SVG
+internal/report             reports (reports.json, built-in templates.json): build, run, HTML + SVG
 internal/chart              colours, axis scales, donut raster, heatmap grid
+internal/status             status rules (warn / critical) and their outcome
 internal/config             config.json (personal settings)
 internal/datadir            the shared data folder per computer
 build/package.sh, VERSION   packages for macOS, Windows, Linux; the version
