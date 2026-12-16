@@ -72,6 +72,25 @@ func (p Params) dsn(redact bool) string {
 	return strings.Join(parts, " ")
 }
 
+// Resolved fills in what the usual defaults give for the empty fields: the
+// PG* environment variables, a service file (PGSERVICE), the local socket and
+// the operating system user. The password is not filled in.
+func (p Params) Resolved() (Params, error) {
+	cfg, err := pgconn.ParseConfig(p.DSN())
+	if err != nil {
+		return p, fmt.Errorf("connection settings: %w", err)
+	}
+	if cfg == nil {
+		return p, nil
+	}
+	r := p
+	r.Host, r.User, r.Database = cfg.Host, cfg.User, cfg.Database
+	if cfg.Port != 0 {
+		r.Port = strconv.Itoa(int(cfg.Port))
+	}
+	return r, nil
+}
+
 // Label is a short name: user@host:port/database.
 func (p Params) Label() string {
 	host := p.Host

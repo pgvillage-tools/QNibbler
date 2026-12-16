@@ -146,3 +146,12 @@ var _ = Describe("The Advisor", func() {
 		Expect(found).To(BeTrue())
 	})
 })
+
+var _ = Describe("Exporting a report for QNReporter", func() {
+	It("lists what was left out, one line each", func() {
+		Expect(leftText([]report.Left{{Chapter: "A", Title: "Detail", Why: "needs {name} parameters"},
+			{Chapter: "B", Title: "Gone", Why: "no longer in the library"}})).
+			To(Equal("\n• A / Detail: needs {name} parameters\n• B / Gone: no longer in the library"))
+		Expect(leftText(nil)).To(BeEmpty())
+	})
+})

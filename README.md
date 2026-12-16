@@ -1,124 +1,42 @@
 # QNibbler 2 – Nibble-IT PostgreSQL Database Browser
 
-QNibbler is a desktop tool for DBAs: a tree of ready-made queries on the left,
-the result as a sortable grid and as a chart on the right, and a one-click
-**health report** of the whole server as a single HTML file.
+QNibbler is a desktop tool for DBAs: a tree of ready-made queries on the left, the
+result as a sortable grid and as a chart on the right, and a one-click **health report**
+of the whole server as a single HTML file. It runs on macOS, Windows and Linux (Fyne
+GUI, pgx driver). **QNReporter** writes the same reports from the command line, on
+servers without a desktop.
 
-It runs on macOS, Windows and Linux (Fyne GUI, pgx driver).
+This README is for building and maintaining QNibbler. **For using it, see the user
+manual, [`docs/MANUAL.md`](docs/MANUAL.md)**; the packages ship it as a page, opened with
+*Help › User manual*. What changed per version is in [`CHANGELOG.md`](CHANGELOG.md).
 
+## Documentation
+
+Everything in `docs/` ships with QNibbler: `build/package.sh` copies the folder into
+every package, and every `.md` in it also becomes a readable `.html` page (the look of
+the reports, the logo inside the page, a list of the chapters, light and dark mode,
+print layout; nothing from the internet). A file added to `docs/` ships by itself.
+
+| Package | Where the folder goes | Why |
+|---|---|---|
+| macOS | inside the app: `QNibbler.app/Contents/Resources/docs` | it moves along when the app is dragged to Applications |
+| Windows | next to `QNibbler.exe`: `QNibbler/docs` | |
+| Linux | next to the program, and `install.sh` copies it to `<prefix>/share/doc/qnibbler` | |
+
+*Help › User manual* opens `MANUAL.html`; *Help › Keyboard and tips* opens
+`MANUAL-keyboard-and-tips.html`, a small page that jumps to that chapter (a program
+opening a local file often loses the `#chapter` of the link). The program looks for the
+folder from its own place (`ui_manual.go`). `build/mkdocs` makes the folder; it uses
+`internal/mdhtml`, a small Markdown converter for what the manual uses (headings,
+paragraphs, lists, tables, code, bold, italic, links), standard library only:
+
+```sh
+go run ./build/mkdocs -logo internal/report/nibble-logo.png -jump keyboard-and-tips docs /tmp/docs
 ```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ [Disconnect] │ [▶ Run] [Explain] [Stop] [Refresh] │ [Health report…]  ☑ Run on click ☐ Go to data ☑ Read-only │
-├──────────────────────┬───────────────────────────────────────────────────────┤
-│                      │  SQL │ Data │ Chart │ History                          │
-│ ▸ Overview           │                                                       │
-│ ▾ Performance        │   (sortable grid / bar · line · donut · heatmap)      │
-│     Cache hit ratio  │                                                       │
-│     Unused indexes   │                                                       │
-│ ▸ Maintenance …      │                                                       │
-├──────────────────────┴───────────────────────────────────────────────────────┤
-│ ◌ 12 rows in 4 ms                      robert@db:5432/app · PostgreSQL 17.2 · read-only │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
 
-## What is new in version 2
-
-Version 2 was rebuilt from the ground up but works the same way: you log in,
-pick a query from the tree, look at the grid and the chart, and make an HTML
-report. Your existing `config.json` and `queries.json` keep working.
-
-**Safety**
-- No password in the code and none stored anywhere. Leave the password empty
-  to use the PostgreSQL password file (`~/.pgpass`) or `PGPASSWORD`, as psql does.
-  *(The password that was hard-coded in version 1 is in every copy of the old
-  binary; change it on the server.)*
-- Sessions are **read-only** by default (`default_transaction_read_only`), switchable
-  with one tick box. Anything that can change data, settings or sessions
-  (including `pg_terminate_backend()`, `nextval()`, `SELECT … FOR UPDATE`) asks
-  for confirmation first, also in writable mode.
-- SSL mode is selectable and defaults to `prefer` (was hard-coded `disable`).
-- All database values in the report are HTML-escaped.
-
-**Stability**
-- No more crashes: version 1 stopped the whole program on a chart error
-  (`log.Fatal`), or on the report button without a connection.
-- Queries and the report run in the background: the window stays responsive and
-  **Stop** cancels the statement on the server (the connection stays usable).
-- A statement timeout (default 120 s) and a row limit (default 5,000 rows kept;
-  the rest is counted) protect against runaway queries.
-- A lost connection is detected and offers to reconnect.
-- The report file is written completely (via a temporary file) before it is opened.
-
-**New features**
-- **Built-in starter library**: 51 DBA queries in 7 folders (activity, storage,
-  performance, vacuum, replication, security), many with a chart, plus a *QNibbler
-  demo* folder with 2 demo queries (one a heatmap). It is used until
-  the first change, which saves it as the shared query library.
-- **Shared data folder** per computer for the query library, as in pgTestBuilder
-  (see *Data folder* below).
-- **Edit the query tree** in the window: add, edit, move and delete queries and
-  folders; changes are saved to the query file at once (with a `.bak` copy).
-- **SQL editor**: edit the query or type your own; Cmd/Ctrl+Enter or F5 runs; with
-  text selected, only the selection runs. Scripts with several statements work.
-- **Server pulse**: a separate window with nine live tiles and sparklines (connections,
-  transactions/s, cache hit, locks, longest query, replication lag, rows, WAL, temp
-  files and deadlocks) on its own read-only connection; click a tile to look deeper.
-- **Lock tree**: who blocks whom, as a tree in a separate window (the Locks button,
-  *Database › Lock tree* or the Waiting locks tile of the pulse). The sessions that
-  block others without waiting themselves (the root causes) are on top in red; each
-  line shows the pid, user, state, how long and the lock it waits for. A deadlock is
-  marked. Right-click a session for Explain query, Cancel query or Terminate session;
-  *As a table* opens *Activity › Blocked sessions*. Refreshes every 2, 5 or 10 seconds
-  on its own read-only connection.
-- **Storage treemap**: the tables as blocks sized by disk space, grouped per schema and
-  coloured by dead rows (green, orange, red, as the health report), in a separate window
-  (the Storage button or *Database › Storage treemap*). Point at a block for its sizes,
-  rows and last vacuum; pick a schema in the top bar (with its number of orange and red
-  tables) or click it to zoom in; zoomed in, click a table for a panel with its
-  vacuum and analyze history, scans and rows written; right-click a table for its indexes.
-- **Advisor**: a quick check-up of the server ("I see this, so look at that"): it runs
-  every query of the library with a status rule (yours and the built-in ones), with a
-  button per finding that opens the query to look at.
-- **Explain** shows the query plan visually: the steps with their share of the cost,
-  the heaviest in red, and findings in plain language (slow scans, wrong estimates,
-  sorts spilling to disk). *Query › Explain analyze…* runs the query and measures it.
-- **Grid**: click a header to sort (numeric or text, NULLs last), click a cell to
-  see and copy its full value. **Filter rows…** above the grid narrows the loaded rows
-  (text in any column, plus "show only rows with this value" from the
-  right-click menu); the query is not changed. **Right-click** a cell: View record,
-  Copy record as CSV, filter on the value, Cancel/Terminate for a pid.
-  **Export…** under the grid: copy as CSV or
-  tab-separated (pastes straight into Excel/Numbers columns), or save as CSV, JSON
-  (numbers and booleans typed, NULL as null) or Excel .xlsx (bold frozen header with
-  a filter, numbers as numbers; no extra library). Works for the detail grid too.
-- **Charts**: bar, line, donut and heatmap, drawn natively in the theme colours (light and
-  dark mode). Any result can be charted: pick the type and the columns in the
-  Chart tab. Queries with `"graph"` in the query file open their chart directly.
-  A **heatmap** takes three columns: rows, columns and a value (e.g. day, hour, count),
-  as a grid in one colour from light (low) to dark (high); empty cells have no value.
-  The numbers show in the cells when they fit; point at a cell for its value.
-  A column whose name says percent (`pct`, `percent`, `%`) gets an axis up to 100.
-  Bar, line and heatmap charts take a **colour** from the chart palette (Blue, Orange,
-  Green, Red, Purple, Teal, Ochre, Pink, Slate, Brown), stored per query.
-- **Auto-refresh**: "Refresh every 5 / 10 / 30 / 60 s" keeps the last query live
-  (e.g. Active queries, Locks), chart included. Only for read-only queries; per session.
-- **Explain, cancel or terminate a session** from any result with a `pid` column (e.g.
-  Active queries): right-click the row for *Explain query* (its plan in a window of its
-  own, never run), *Cancel query* or *Terminate session* (these always ask first).
-- **Saved connections** (shared, no passwords) with a colour per server; a production
-  server is always read-only and named in the window title.
-- **Format SQL**: one click lays out the SQL (new lines, indents, keywords in
-  capitals) in the SQL tab or the edit dialog; the query itself never changes.
-- **History** of everything you ran, with result and time; click to load again.
-- **Reports** from the query library: the built-in *Health report* (31 queries in 7
-  chapters) and *Quick check* (10 queries), and your own, made in the **Report
-  builder** (*Report › Report builder…*): chapters of queries, each shown as table,
-  chart or both, with its own title, a row limit and if you like its own status rule.
-  The HTML report has a **status per query** (OK, warning, critical, error, skipped), a
-  health summary at the top, a list of findings with advice and where to look further,
-  charts (bar, donut, line, heatmap, in the query's colour), collapsible SQL, "show only
-  findings", dark mode and print layout. Queries the user may not run (e.g.
-  `pg_hba_file_rules` without superuser) are marked *skipped* instead of breaking it.
+`-jump` names the chapters that get a page of their own; a chapter that no longer exists
+stops the build. When renaming *Keyboard and tips*, change `tipsID` in `ui_manual.go`
+and the `-jump` in `build/package.sh` too (a spec checks they agree).
 
 ## Building
 
@@ -143,7 +61,7 @@ bash build/package.sh 2.0.0 mac  # one target
 ## Tests
 
 The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers
-(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 527 specs in 19 packages;
+(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 585 specs in 21 packages;
 they need no database and no screen, and run in about a second:
 
 ```sh
@@ -169,13 +87,15 @@ Writing specs (lessons from pgdemo and this conversion):
 
 | Package | Specs | What they check |
 |---|---|---|
-| QNibbler (main) | 52 | result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation; the status rule in the edit dialog (read and built back, refusals, versions, in words); the traffic light in the status bar; the Report builder (tree ids, labels, search, counting in words, the first line of the advice, the title of a copy, an own rule copied from the query, rules compared); the delete warning for queries in a report; the Advisor (own and built-in rules, each SQL once, look further) |
+| QNibbler (main) | 65 | the user manual found from the program (inside the macOS app, next to the program, where install.sh puts it, not found) and the chapter Keyboard and tips in the manual and the build; result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation; the status rule in the edit dialog (read and built back, refusals, versions, warning and critical in the right order, in words, the summary next to *Report settings…*); the traffic light in the status bar; the Report builder (tree ids, labels, search, counting in words, the first line of the advice, the title of a copy, an own rule copied from the query, rules compared); the delete warning for queries in a report; the Advisor (own and built-in rules, each SQL once, look further); what an export left out |
+| `cmd/qnreporter` | 12 | QNReporter: a built-in report and an exported file run read-only, the HTML and the line on the screen, the output name ({host} {db} {date} {time} {report}, the local socket), exit codes, --list without connecting, wrong options, no connection, --version and --help |
 | `internal/chart` | 35 | axis scales and ticks; number formats; pie slices and the donut; the heatmap grid (order, numeric sort, empty cells, sums, limits), its colour and text colour; the colour names; the 0–100 axis of percentage columns |
 | `internal/config` | 6 | a QNibble 1 settings file, the defaults, no password written, the copy from the old app folder |
 | `internal/connlist` | 11 | saved connections: names, find by place, replace, colours, the file without password and with its rights |
 | `internal/datadir` | 13 | the shared data folder per system, the order of finding it, the fallback with a warning, copying, moving over from QNibble 1 |
 | `internal/eggs` | 17 | `pg_stat_coffee` recognised and not recognised, and its result |
 | `internal/locktree` | 16 | a real lock chain (root, waiters, order, summary, labels, detail), a deadlock, locks in plain words |
+| `internal/mdhtml` | 23 | Markdown to HTML: heading ids as GitHub makes them, paragraphs, lists, tables (a `|` inside code), code blocks, bold, italic, links, everything else escaped; the page (title, logo inside, chapters, nothing from the internet); the jump page; the documentation folder (every file, a page per .md, hidden files left out, readable by all, a jump to a missing chapter refused); the shipped manual |
 | `internal/nibbler` | 6 | every frame and mood at the right size, the meal, the moods' durations |
 | `internal/params` | 17 | `{name}` parameters: literals, identifiers, NULL, not in literals/comments/dollar quotes, injection quoted, errors |
 | `internal/pg` | 9 | booleans in cells, the quoted connection string, the password hidden |
@@ -183,24 +103,11 @@ Writing specs (lessons from pgdemo and this conversion):
 | `internal/pulse` | 19 | rates between samples, tile levels, a standby, the history, number formats, every tile opens a built-in query |
 | `internal/querylib` | 53 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library (53 queries, rules, look further), QNibble 1 files, finding a query, heatmap fields; internal numbers (from 1000, text ids, duplicates, next_id, copies, deleted numbers, the built-in 1–999); the status, min_version and see fields |
 | `internal/status` | 10 | status rules: the column by name or position, thresholds, rows, OK and Info, the JSON form; an empty rule is Info; statuses |
-| `internal/report` | 43 | the built-in reports (chapters, every query in the library and able to run, look further); building a report from the libraries (own first, title, show, rows, status of an entry, removed queries, parameters); rules; a full run with a fake database, the HTML (escaped, subtitle, introductions, line chart and heatmap, table or chart only, rows shown but all rated, "For information", "1 warning"); a cancelled run; the report file (empty, saved, .bak, changed on disk, which reports use a query, refused files) |
+| `internal/report` | 53 | the built-in reports (chapters, every query in the library and able to run, look further); building a report from the libraries (own first, title, show, rows, status of an entry, removed queries, parameters); rules; a full run with a fake database, the HTML (escaped, subtitle, introductions, line chart and heatmap, table or chart only, rows shown but all rated, "For information", "1 warning", the logo inside the report); the `.qnr` report file (the same report as from the library, numbers of the file, a query used twice copied once, look further along, left out: parameters and removed queries, refused files); a cancelled run; the report file (empty, saved, .bak, changed on disk, which reports use a query, refused files) |
 | `internal/resultset` | 30 | cells and CSV, chart series, summaries, sorting, TSV/JSON/Excel export, Excel column names, a subset |
 | `internal/sqlfmt` | 98 | every shipped query (the built-in library) formats the same twice; layout; literals and comments kept; odd input; `Same`; SELECT column names; `$1` parameters |
 | `internal/sqlguard` | 38 | read or write for 35 statements (comments, literals, dollar quotes, side-effect functions); statement counting |
 | `internal/treemap` | 36 | squarified layout (areas, no overlap, inside, square enough); grouping and the smaller tables; colours by dead rows; words; the schema selector; the table panel |
-
-## Using the window
-
-1. **Connect.** At start-up the connection form opens (host, port, database, user,
-   password, SSL mode). *Not now* keeps the window open to browse queries.
-   The last connection (without password) is filled in next time.
-2. **Pick a query** in the tree. With *Run on click* ticked (the default, as in
-   version 1) a read-only query runs at once; otherwise press **Run**.
-3. **Data** tab: the result. **Chart** tab: the chart. **History** tab: what you ran.
-4. **Health report…** picks a report, writes it as HTML and opens it in the browser.
-
-Menus: *File* (open or reload the query file; the data folder; settings),
-*Database*, *Query* (run, explain, stop, export), *Report*, *Help*.
 
 ## The query file
 
@@ -228,7 +135,7 @@ highest internal query number handed out (a plain list, as in version 1, is read
 | `colcol` | Heatmap only: the column number of the heatmap columns. |
 | `color` | Bar, line, heatmap: `blue` (default), `orange`, `green`, `red`, `purple`, `teal`, `ochre`, `pink`, `slate` or `brown`. |
 | `type`, `description` | Free text, shown above the SQL. |
-| `status` | The traffic light of the result: `{"column": "dead_pct", "warn_above": 20, "crit_above": 50, "message": "advice"}`. Also `warn_below` / `crit_below`, `warn_equals` / `crit_equals` (text), `warn_if_rows` / `crit_if_rows`, `warn_above_rows`. Shown in the status bar after running; reports and the Advisor use it. Set it in the edit dialog under *Status*. |
+| `status` | The traffic light of the result: `{"column": "dead_pct", "warn_above": 20, "crit_above": 50, "message": "advice"}`. Also `warn_below` / `crit_below`, `warn_equals` / `crit_equals` (text), `warn_if_rows` / `crit_if_rows`, `warn_above_rows`. Shown in the status bar after running; reports and the Advisor use it. Set it in the edit dialog with *Report settings…* (with the advice, *From version* and *Look further*). |
 | `min_version` | The query needs at least this PostgreSQL version (`server_version_num`, e.g. `150000`). |
 | `see` | The internal number of a broader query to look further (chosen by name in the edit dialog). |
 | `query_id` | An internal number, never shown: reports refer to queries by it. Built-in queries have fixed numbers 1–999, own queries get numbers from 1000. QNibbler assigns them; a number never changes and is never handed out twice. On loading, missing numbers are filled in and duplicates and QNibble 1 text ids (`"M-1"`) repaired, written on the next save. |
@@ -265,36 +172,11 @@ In the edit dialog (pencil) the detail is in *Detail name* and *Detail SQL*.
 Problems (a query without SQL, two queries with the same name in one folder,
 an unknown graph type) don't stop loading: *File > Reload query file* lists them.
 
-### Built-in queries
-
-On top of your own library the tree has a read-only branch **Built-in** (in italics) with the
-queries that come with this version of QNibbler; it is updated with every new version.
-To change one, there are two ways:
-
-- open it and use **Save to library…** in the SQL tab: the copy goes among your own
-  queries;
-- or copy its SQL in the SQL tab (**Copy**) and make a new query with **+ Query** under
-  the tree, in the folder of your choice.
-
-### Editing the query tree in the window
-
-Under the tree: **+ Query**, **+ Folder**, **Edit** (pencil), **Delete** (bin) and
-**▲ ▼** (move within the folder). A new item goes into the selected folder, or
-right after the selected query. *Edit* changes every field, including the folder
-(to move a query or a whole folder elsewhere) and the chart settings.
-In the SQL tab, **Save to library…** stores the SQL of the editor, with the chart
-chosen in the Chart tab, as a new query or into the query it came from.
-
-Every change is written to the query file at once:
-- the first change of a session first copies the file to `queries.json.bak`;
-- the file is written via a temporary file, never half;
-- if another program changed the file since QNibbler loaded it, QNibbler asks
-  before overwriting it.
-
-The built-in starter library cannot be changed: the first edit saves it as
-`queries.json` in the data folder, and QNibbler uses that file from then on.
-Two users changing the library at the same time: whoever saves second is asked
-before overwriting the other's change.
+Every change in the window is written to the query file at once: the first change of a
+session first copies the file to `queries.json.bak`; the file is written via a temporary
+file, never half; if another program changed the file since QNibbler loaded it, QNibbler
+asks before overwriting it. The built-in library cannot be changed: the first edit saves
+it as `queries.json` in the data folder.
 
 ## Data folder
 
@@ -333,28 +215,11 @@ with the same queries (they never contain passwords; each user keeps his own
 
 ## Reports
 
-A report is a list of chapters with queries from the query library. QNibbler has two
-built-in reports, read-only: **Health report** (the full check-up: database
-information, settings, storage, security, performance, vacuum, replication and WAL)
-and **Quick check** (server, activity, maintenance and WAL: what hurts soonest).
-
-**Report › Report builder…** makes your own: *Duplicate* a built-in report or start
-with *New*; add chapters; *Add queries…* (tick them, search on words of the name,
-folder or description); move them with ↑ ↓ (also into the chapter before or after).
-Select a query for how the report shows it:
-
-- **Show**: table, chart or both (both is the default when the query has a chart);
-- **Rows**: the most rows shown (empty = all); the status still looks at every row;
-- **Title**: instead of the query's name;
-- **Status**: the query's own rule, or an own rule in this report only (it starts as
-  a copy of the query's rule; the columns are offered as in the edit dialog).
-
-*Show in main window* opens and runs the query there; queries are changed in the main
-window, not in the builder. Select the report itself for its title, subtitle and introduction, a chapter for its
-title and introduction. *Run report…* opens *Report › Health report…* with this report.
-
-The reports are saved in `reports.json` in the data folder (shared like the query
-library, with a `.bak` of the file as it was before your first change in a session):
+A report is a list of chapters with queries from the query library. The built-in reports
+(*Health report*, *Quick check*) are in `internal/report/templates.json`; the user's own
+are made in the Report builder (see the manual) and kept in `reports.json` in the data
+folder (shared like the query library, with a `.bak` of the file as it was before your
+first change in a session):
 
 ```json
 { "reports": [
@@ -375,6 +240,42 @@ a master query and cannot run in a report. The status rules are those of the que
 file (see `status` above); a query without a rule is *Info*. A report in which no query
 has a rule says *For information* at the top instead of a verdict. `min_version` of a query
 skips it on older servers.
+
+### Exporting a report for QNReporter (`.qnr`)
+
+`reports.json` points to the numbers of *this* library; they differ from computer to
+computer, so the file is not for taking elsewhere. **Export…** in the Report builder
+(also for the built-in reports) writes one `.qnr` file: the report together with a copy
+of every query it uses and of their *look further* queries. The queries are numbered
+1, 2, 3 … inside the file only, and `from` says where each came from (for reading; it is
+never looked up). The file is a snapshot: change a query, export again.
+
+```json
+{ "format": "qnr", "version": 1, "generator": "QNibbler 2.12.0", "exported": "2026-12-15T09:30:00+01:00",
+  "report":  { "title": "Health report", "chapters": [ { "title": "Database information",
+               "queries": [ { "query": 1 }, { "query": 2 } ] } ] },
+  "queries": [ { "id": 1, "from": "Overview / Server version and uptime",
+                 "name": "Server version and uptime", "sql": "select version() …" } ] }
+```
+
+Queries with `{name}` parameters, or no longer in the library, are left out of the file
+(the export lists them).
+
+### QNReporter: reports from the command line
+
+For weekly reports on servers without a desktop, **QNReporter** runs a `.qnr` file (or a
+built-in report) against one database, read-only, and writes the same HTML report:
+
+```sh
+QNReporter --file weekly.qnr --host db1 --db sales --user monitor --out /var/reports/{host}-{db}-{date}.html
+```
+
+The connection is as with psql (`--host --port --db --user --sslmode`, or the `PG*`
+variables and `PGSERVICE`); the password only from `~/.pgpass` or `PGPASSWORD`. Exit code
+0 (OK), 1 (warnings or failed checks), 2 (critical), 3 (no report). It is a separate,
+pure Go program (`cmd/qnreporter`, about 10 MB, no dependencies) with its own packages
+for Linux amd64 and arm64, Windows and macOS; `cmd/qnreporter/README.md` (also in the
+packages) has all options and examples for cron and a systemd timer.
 
 Earlier versions had *File > Edit report checks…* and a `report-checks.json`; since
 2.10.0 reports are built from the query library and that file is no longer read.
@@ -413,6 +314,7 @@ with other code. `go run .` shows the version with "(dev build)".
 ```
 main.go, version.go         start-up, version, icon
 ui*.go, sqlentry.go         the window (Fyne)
+cmd/qnreporter              QNReporter: reports from the command line (pure Go, no window)
 internal/pg                 connection, running SQL, cancelling, errors (pgx/pgconn)
 internal/resultset          a result as text: sorting, chart series, CSV/TSV/JSON/XLSX export
 internal/sqlguard           does SQL only read? (comments, strings, $$ aware)
@@ -420,15 +322,18 @@ internal/pulse              Server pulse: the sampling query, rates, history, th
 internal/locktree           Lock tree: who blocks whom, roots, deadlocks, lock words
 internal/treemap            Storage treemap: table sizes, grouping, squarified layout
 internal/plan               EXPLAIN (FORMAT JSON): steps, shares, findings, text
+internal/mdhtml             Markdown to HTML for the shipped documentation (user manual)
 internal/nibbler            the Nibbler: About animation and status bar mascot
 internal/sqlfmt             SQL layout (Format button); checks the query stays the same
 internal/querylib           query tree + starter.json
-internal/report             reports (reports.json, built-in templates.json): build, run, HTML + SVG
+internal/report             reports (reports.json, built-in templates.json, .qnr export): build, run, HTML + SVG
 internal/chart              colours, axis scales, donut raster, heatmap grid
 internal/status             status rules (warn / critical) and their outcome
 internal/config             config.json (personal settings)
 internal/datadir            the shared data folder per computer
-build/package.sh, VERSION   packages for macOS, Windows, Linux; the version
+build/package.sh, VERSION   packages for macOS, Windows, Linux and QNReporter; the version
+build/mkdocs                the documentation folder of a package, from docs/
+docs/                       shipped with every package: the user manual (MANUAL.md), a sample report
 CHANGELOG.md                what changed per version
 TODO.md                     ideas agreed for later, and ideas decided against
 ```

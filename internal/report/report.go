@@ -126,6 +126,23 @@ type Meta struct {
 	Connection      string // redacted connection string
 	Generated       time.Time
 	ReporterVersion string
+	Reporter        string // the program that made the report; empty is QNibbler
+}
+
+// ReporterName is the program that made the report: QNibbler or QNReporter.
+func (m Meta) ReporterName() string {
+	if m.Reporter == "" {
+		return "QNibbler"
+	}
+	return m.Reporter
+}
+
+// ReporterKind says what that program is, for the footer.
+func (m Meta) ReporterKind() string {
+	if m.Reporter == "QNReporter" {
+		return "Nibble-IT PostgreSQL report generator"
+	}
+	return "Nibble-IT PostgreSQL Database Browser"
 }
 
 // Report is a complete run.

@@ -58,6 +58,9 @@ var _ = Describe("The status rule in the edit dialog", func() {
 		Entry("a value rule without values", modeBelow, "x", "", "", "warning value, a critical value"),
 		Entry("a value that is no number", modeAbove, "x", "lots", "", `"lots" is not a number`),
 		Entry("more rows than nothing", modeMore, "", "", "", "number of rows"),
+		Entry("a warning above the critical value", modeAbove, "x", "5", "2", "must be lower than the critical value"),
+		Entry("a warning equal to the critical value", modeAbove, "x", "2", "2", "must be lower"),
+		Entry("a warning below the critical value for below", modeBelow, "x", "90", "99", "must be higher than the critical value"),
 	)
 
 	It("takes a decimal comma", func() {
@@ -113,4 +116,15 @@ var _ = Describe("The traffic light in the status bar", func() {
 		_, _, ok := statusLine(q, "SELECT a\nFROM t", res)
 		Expect(ok).To(BeTrue())
 	})
+
+	DescribeTable("sums up the Report settings in one line next to the button",
+		func(r *status.Rule, minVersion int, see, want string) {
+			Expect(reportSummary(r, minVersion, see)).To(Equal(want))
+		},
+		Entry("nothing set", nil, 0, "", "No status"),
+		Entry("a rule", &status.Rule{Column: "pct_used", WarnAbove: fp(75), CritAbove: fp(90)}, 0, "",
+			"Warning above 75, critical above 90 (pct_used)"),
+		Entry("a rule, a version and look further", &status.Rule{WarnIfRows: true}, 130000, "Activity / Long running queries (> 1 minute)",
+			"Warning when there are rows · from PostgreSQL 13 · look further: Activity / Long running queries (> 1 minute)"),
+	)
 })

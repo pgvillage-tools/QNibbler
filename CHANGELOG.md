@@ -3,6 +3,168 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
+## 2.13.0 – 2026-12-16
+
+**User manual**
+
+- A new user manual, `docs/MANUAL.md`: short, for users only (getting started, the
+  window, running queries, results, charts, the query library, tools, reports, data
+  folder and settings, keyboard and tips).
+- It ships with every package as a readable page, with the logo and a list of chapters,
+  offline: on macOS inside `QNibbler.app` (so it moves along to Applications), on
+  Windows next to `QNibbler.exe`, on Linux `install.sh` puts it in
+  `share/doc/qnibbler`.
+- **Help › User manual** opens it in the browser; **Help › Keyboard and tips** opens it at
+  that chapter. The old tips window is gone: its text was centred, broke lines in the
+  middle of sentences and ran off the screen under its OK button.
+- Everything in `docs/` ships from now on, every `.md` also as a page (`build/mkdocs`):
+  the sample report is in the packages too. `FIRST_START.txt` points to the manual; on
+  macOS it is next to the app.
+- The manual page keeps short code on one line (`usermod -aG <group> <user>` broke in
+  two), and the two columns of the chapter list start at the same height.
+- The README is for developers now (building, tests, file formats, the data folder,
+  project layout) and no longer in the packages.
+
+**Built-in library**
+
+- The descriptions no longer name QNibbler where QNReporter runs the same query too:
+  *Settings changed from default* leaves out "the settings made by the session running
+  the query itself", *Locks per mode* "the session running the query".
+- *pg_hba.conf rules* has a real description: what the rules are, when it warns, what
+  the column error means and who may read it (it only said "Needs superuser").
+
+**QNReporter**
+
+- Its README says that a `.qnr` file is a snapshot: after changing a query in QNibbler,
+  export the report again and copy the new file to the server.
+
+**Packages**
+
+- The macOS app needs macOS 13 (Ventura) or later, and says so: the Go version it is built
+  with needs it, but the app still claimed to run from macOS 11, where it would have
+  started and failed instead of being refused by macOS.
+
+**Tests**
+
+- The QNReporter spec for a failed connection expected "cannot connect to db1"; with the
+  real driver the message is "robert@db1:5432/sales", the user and port filled in as psql
+  does. The spec now accepts both (QNReporter itself was right; wrong since 2.12.0).
+
+Tests: 585 specs in 21 packages (29 new: Markdown to HTML and the documentation folder;
+finding the manual from the program).
+
+## 2.12.0 – 2026-12-15
+
+**Reports**
+
+- The Nibble logo is built into QNibbler and written into every report (as a data URI),
+  instead of being fetched from nibble-it.nl each time a report is opened. A report now
+  works offline and on closed networks, makes no request to the internet, and looks the
+  same in years to come. The logo cannot be changed; it still links to nibble-it.nl.
+- **Export…** in the Report builder, for every report including the built-in ones:
+  one `.qnr` file with the report and a copy of every query it uses (and their look
+  further queries), numbered 1, 2, 3 … inside the file. The numbers of a library differ
+  per computer, so `reports.json` cannot be taken elsewhere; a `.qnr` can. It is meant for
+  QNReporter, the report generator for servers (below). Queries with `{name}`
+  parameters or no longer in the library are left out and listed.
+
+**QNReporter**
+
+- A new program for weekly reports on servers without a desktop: it runs a `.qnr` file
+  or a built-in report against one database and writes the same HTML report.
+  `--host --port --db --user --sslmode` or the `PG*` variables and `PGSERVICE`, as psql;
+  the password only from `~/.pgpass` or `PGPASSWORD`. Always read-only, a statement
+  timeout (`--timeout`, default 120 s), `--out` with `{host} {db} {date} {time} {report}`,
+  one line on the screen, exit code 0 / 1 / 2 / 3 (OK, warnings or failed checks,
+  critical, no report), `--list` to see what a file holds.
+- Pure Go (no window, no C): one file of about 10 MB that runs on any server. Own
+  packages for Linux amd64 and arm64, Windows and macOS (`build/package.sh` target
+  `reporter`, built by default), with a README with examples for cron and a systemd timer.
+- A report says which program made it: QNibbler or QNReporter.
+- `--list` says "1 chapter, 1 query", not "1 chapters, 1 queries".
+
+**Packages**
+
+- The README, the icon and the other documents in a package are readable by every user
+  (`rw-r--r--`). They took the permissions of the disk they were built from; built from a
+  USB stick that was `rwx------`, so after a root install into `/opt` other users could
+  not read the README.
+- Tests: 556 specs in 20 packages (23 new: the logo inside the report; the `.qnr` file;
+  QNReporter).
+
+## 2.11.0 – 2026-12-15
+
+Review of the built-in query library: all 53 queries checked. Every query keeps its internal
+number, so reports keep working.
+
+**Overview**
+
+- *Databases by size*: templates left out, each database measured once (and sorted by
+  size in bytes, not by the size as text).
+- *Connections per state*, *Connections per database* and *Connection usage* count
+  client sessions only; the server's own processes (checkpointer, WAL writer, …) are no
+  longer counted, so the connection warning no longer comes too early.
+- *Settings changed from default*: QNibbler's own session settings (read-only,
+  statement_timeout, application_name) are left out; values in readable units; a
+  column `pending_restart`.
+- *Key settings*: a column `pending_restart`.
+- *All settings*: values in readable units, with their source.
+- *Extensions installed*: a description, and a column `update_available`.
+
+**Activity**
+
+- *Long running queries (> 5 minutes)* and *(> 1 minute)* count client sessions only: a
+  standby's replication connection showed as a query running for days, so every
+  primary with a standby got a permanent warning in the Health report and Quick check.
+  *(> 1 minute)* also leaves out idle-in-transaction sessions (they have their own
+  queries) and shows what a query waits for.
+- *Locks per mode* leaves out QNibbler's own locks.
+
+**Maintenance**
+
+- *Autovacuum per day* is now *Tables by day of their last autovacuum*: PostgreSQL keeps
+  only the last autovacuum per table, so it never was a history per day.
+- *Last autovacuum (summary)*: "First autovacuum" was the table vacuumed longest ago; the
+  lines now say "Longest ago that a table was autovacuumed", "Most recent autovacuum"
+  and "Tables never vacuumed".
+- *Transaction ID wraparound*: a column `multixact_age`.
+- *Tables without vacuum*: column names as in the other queries.
+- *Dead rows (more than 1,000)*: the description said what the warning does, not what
+  the query lists.
+
+**Replication**
+
+- *Standby servers*: a column `replay_behind`, how much WAL a standby still has to
+  replay.
+- *Replication slots*: a column `wal_status` (reserved, extended, unreserved, lost).
+
+**Security**
+
+- *Objects owned per role*: besides the total, tables, indexes, sequences and views.
+
+**QNibbler demo**
+
+- *Random week, one column per day* no longer draws a heatmap from the wrong columns; it
+  is a plain table (a heatmap of the wide form is still on the TODO list).
+
+**Edit dialog**
+
+- The report fields (Status, Advice, From version, Look further) are in a popup of their
+  own, *Report settings…*; the edit dialog shows a button with a one-line summary,
+  e.g. "Warning above 75, critical above 90 (pct_used) · look further: …". OK keeps the
+  changes for *Save*, Cancel puts back what was there. With the SQL box at 6 lines and
+  the detail SQL at 4, the dialog fits in a smaller window. The popup is as high as
+  its fields, with room for 5 lines of advice (in the Report builder too).
+- A rule whose levels make no sense is refused: for "A value is above" the warning must be
+  lower than the critical value (warning 5, critical 2 was accepted), for "A value is
+  below" higher. Also in the Report builder's own rules.
+- Tests: 533 specs (6 new: the summary, and the order of warning and critical).
+
+**Descriptions** for the 12 queries that had none: Long running queries (> 1 minute),
+Locks per mode, Largest indexes, Size per schema, Tablespaces, Vacuum and analyze
+history, Tables by day of their last autovacuum, Standby servers, WAL archiver, Roles,
+SSL usage of connections, Objects owned per role.
+
 ## 2.10.0 – 2026-12-14
 
 Reports built from the query library, with a Report builder. Developed in two steps

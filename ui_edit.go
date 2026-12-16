@@ -224,13 +224,13 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		sql = widget.NewMultiLineEntry()
 		sql.TextStyle = fyne.TextStyle{Monospace: true}
 		sql.Wrapping = fyne.TextWrapOff
-		sql.SetMinRowsVisible(8)
+		sql.SetMinRowsVisible(6)
 		detailName = widget.NewEntry()
 		detailName.SetPlaceHolder("e.g. Tables of {usename}")
 		detailSQL = widget.NewMultiLineEntry()
 		detailSQL.TextStyle = fyne.TextStyle{Monospace: true}
 		detailSQL.Wrapping = fyne.TextWrapOff
-		detailSQL.SetMinRowsVisible(7)
+		detailSQL.SetMinRowsVisible(4)
 		detailSQL.SetPlaceHolder("optional: runs when a row is clicked, e.g.\nselect tablename from pg_tables where tableowner = {usename}")
 		if init.Detail != nil {
 			detailName.SetText(init.Detail.Name)
@@ -275,7 +275,13 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 			widget.NewFormItem("Detail name", detailName),
 			detailItem(u.withFormat(detailSQL)),
 		)
-		items = append(items, sf.items()...)
+		rep := widget.NewFormItem("Report", sf.button(func() string {
+			if n := strings.TrimSpace(name.Text); n != "" {
+				return n
+			}
+			return "new query"
+		}, u.w))
+		items = append(items, rep)
 	} else {
 		items = append(items, widget.NewFormItem("Description", desc))
 	}
@@ -351,7 +357,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 	if folder {
 		d.Resize(fyne.NewSize(520, 300))
 	} else {
-		d.Resize(fyne.NewSize(900, 900))
+		d.Resize(fyne.NewSize(900, 680))
 	}
 	d.Show()
 	u.w.Canvas().Focus(name)

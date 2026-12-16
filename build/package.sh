@@ -3,12 +3,14 @@
 #
 #   bash build/package.sh                 # version from build/VERSION, all targets
 #   bash build/package.sh 1.2.0           # this version, all targets
-#   bash build/package.sh 1.2.0 mac       # only some targets: mac, windows, linux
+#   bash build/package.sh 1.2.0 mac       # only some targets: mac, windows, linux, reporter
 #
 # Output in dist/:
 #   QNibbler-<version>-macos-universal.zip   QNibbler.app (Apple silicon + Intel)
 #   QNibbler-<version>-windows-amd64.zip     QNibbler.exe
 #   QNibbler-<version>-linux-amd64.tar.xz    binary, icon, desktop entry, install.sh
+#   QNReporter-<version>-linux-amd64.tar.xz, -linux-arm64.tar.xz, -windows-amd64.zip,
+#   -macos-universal.zip                     the report generator for servers (reporter)
 #
 # What each target needs (the script checks and says what is missing):
 #   mac      a Mac with Go and the Xcode command line tools (xcode-select --install)
@@ -18,6 +20,8 @@
 #            (Debian/Ubuntu: sudo apt install gcc libgl1-mesa-dev xorg-dev)
 #            on a Mac: Docker/Podman with fyne-cross
 #            (go install github.com/fyne-io/fyne-cross@latest)
+#   reporter only Go: QNReporter is pure Go (no window, no C), built for every
+#            platform from any machine (the macOS one needs lipo, on a Mac)
 #
 # Bash 3.2 compatible (the bash that comes with macOS).
 
@@ -27,7 +31,9 @@ ROOT=$(pwd)
 
 APP=QNibbler
 APP_ID=nl.nibble-it.qnibbler
-MIN_MACOS=11.0
+# the oldest macOS the app runs on: the Go toolchain decides (Go 1.27 needs macOS 13);
+# raise it when the linker warns "built for newer 'macOS' version (…) than being linked"
+MIN_MACOS=13.0
 
 VERSION=""
 case "${1:-}" in
@@ -41,7 +47,7 @@ case "$VERSION" in
 	[0-9]*.[0-9]*.[0-9]*) ;;
 	*) echo "Version must look like 1.2.3 (got '$VERSION')"; exit 1 ;;
 esac
-TARGETS=${*:-mac windows linux}
+TARGETS=${*:-mac windows linux reporter}
 BUILD_NO=$(date +%Y%m%d%H%M)
 
 DIST="$ROOT/dist"
@@ -53,7 +59,6 @@ trap 'rm -rf "$WORK"' EXIT
 
 HOST=$(uname -s)
 LDFLAGS="-s -w -X main.version=$VERSION"
-DOCS="README.md"
 OK=""
 SKIPPED=""
 FAILED=""
@@ -70,22 +75,37 @@ if ! have go; then
 fi
 echo "QNibbler $VERSION (build $BUILD_NO), $(go version)"
 
-# copy the documentation into a package folder
-copy_docs() {
-	mkdir -p "$1/docs"
-	for f in $DOCS; do
-		[ -f "$f" ] && cp "$f" "$1/docs/"
-	done
-	cat > "$1/docs/FIRST_START.txt" <<EOF
+# copy one document (or icon) into a package: readable by everyone, whatever the
+# permissions on the source disk (a USB stick gives every file rwx------)
+put_doc() { cp "$1" "$2" && chmod 644 "$2"; }
+
+# make_docs DIR: the documentation folder of a package, from docs/. Every file is
+# copied, every .md also becomes a readable .html page (the user manual), and
+# MANUAL-keyboard-and-tips.html opens the manual at that chapter. Help > User manual
+# and Help > Keyboard and tips open these pages. A file added to docs/ ships by itself.
+make_docs() {
+	go run ./build/mkdocs -logo internal/report/nibble-logo.png -jump keyboard-and-tips docs "$1"
+}
+
+# first_start FILE: the short note for the first start, at the top of a package.
+first_start() {
+	cat > "$1" <<EOF
 QNibbler $VERSION - Nibble-IT PostgreSQL Database Browser
 
 Browse a PostgreSQL database with a tree of ready-made queries, see the
 results as a sortable grid and as charts, and write a one-click HTML health
 report. The connection details are asked when the app starts; the password
-is never stored (leave it empty to use ~/.pgpass). See docs/README.md.
+is never stored (leave it empty to use ~/.pgpass).
+The user manual is in the program: Help > User manual.
 The query library (queries.json) is shared by every user of the computer:
 macOS /Users/Shared/QNibbler, Windows C:\ProgramData\QNibbler, Linux /var/lib/qnibbler.
 EOF
+	chmod 644 "$1"
+}
+
+# copy_docs DIR: the documentation next to the program (Windows, Linux), in DIR/docs
+copy_docs() {
+	make_docs "$1/docs" && first_start "$1/docs/FIRST_START.txt"
 }
 
 # ---------------------------------------------------------------- macOS
@@ -148,14 +168,17 @@ build_mac() {
 </dict>
 </plist>
 EOF
+	# the documentation inside the app, so it moves along to Applications (before signing)
+	make_docs "$app/Contents/Resources/docs" || { fail mac "the documentation could not be made"; return; }
+
 	# ad-hoc signature: required on Apple silicon; no Developer ID
 	codesign --force --deep --sign - "$app" || { fail mac "codesign failed"; return; }
 
 	local pkg="$out/pkg"
 	mkdir -p "$pkg"
 	mv "$app" "$pkg/"
-	copy_docs "$pkg"
-	cat >> "$pkg/docs/FIRST_START.txt" <<'EOF'
+	first_start "$pkg/FIRST_START.txt"
+	cat >> "$pkg/FIRST_START.txt" <<'EOF'
 
 macOS: the app is not signed with an Apple Developer ID. The first time,
 macOS refuses to open it. Open System Settings > Privacy & Security and click
@@ -201,7 +224,7 @@ build_windows() {
 		skip windows "on Windows this needs a MinGW-w64 gcc (e.g. MSYS2) in the PATH"
 		return
 	fi
-	copy_docs "$out"
+	copy_docs "$out" || { fail windows "the documentation could not be made"; return; }
 	cat >> "$out/docs/FIRST_START.txt" <<'EOF'
 
 Windows: unzip the folder anywhere and start QNibbler.exe. Windows may
@@ -237,7 +260,7 @@ build_linux() {
 		skip linux "needs a Linux x86_64 machine, or fyne-cross on this Mac: $CROSS_WHY"
 		return
 	fi
-	cp Icon.png "$out/$APP.png"
+	put_doc Icon.png "$out/$APP.png"
 	# the icon in the sizes desktops look for (Icon.png is 1024x1024; a menu only
 	# finds an icon in the folder of its real size)
 	mkdir -p "$out/icons"
@@ -299,10 +322,20 @@ install_menu() {
 	command -v xdg-desktop-menu >/dev/null 2>&1 && xdg-desktop-menu forceupdate >/dev/null 2>&1 || true
 }
 
+# install_docs P: the documentation in P/share/doc/qnibbler, where Help > User manual
+# looks for it (next to P/bin/QNibbler); an older version's documentation is replaced.
+install_docs() {
+	rm -rf "$1/share/doc/qnibbler"
+	mkdir -p "$1/share/doc/qnibbler"
+	cp -R docs/. "$1/share/doc/qnibbler/"
+	chmod -R u=rwX,go=rX "$1/share/doc/qnibbler"
+}
+
 if [ "$(id -u)" != 0 ]; then
 	P="$HOME/.local"
 	install -Dm755 QNibbler "$P/bin/QNibbler"
 	install_menu "$P"
+	install_docs "$P"
 	echo "Installed in $P for $(id -un) (start: QNibbler, or from the applications menu)."
 	if [ ! -d /var/lib/qnibbler ]; then
 		echo "No shared data folder /var/lib/qnibbler: the query library goes to ~/QNibbler."
@@ -318,6 +351,7 @@ P=/usr/local
 D=/var/lib/qnibbler
 install -Dm755 QNibbler "$P/bin/QNibbler"
 install_menu "$P"
+install_docs "$P"
 echo "Installed in $P (start: QNibbler, or from the applications menu)."
 
 if [ -d "$D" ]; then
@@ -341,7 +375,7 @@ else
 fi
 EOF
 	chmod +x "$out/install.sh" "$bin"
-	copy_docs "$out"
+	copy_docs "$out" || { fail linux "the documentation could not be made"; return; }
 	cat >> "$out/docs/FIRST_START.txt" <<'EOF'
 
 Linux: sudo ./install.sh installs for everyone and creates the shared data
@@ -363,6 +397,62 @@ EOF
 		return
 	fi
 	ok "$(basename "$tarf")"
+}
+
+# ---------------------------------------------------------------- QNReporter
+# The report generator for servers: pure Go, so CGO_ENABLED=0 builds every
+# platform from here, without MinGW or fyne-cross. One program and its README.
+REP=QNReporter
+build_reporter() {
+	say "QNReporter (report generator): Linux amd64 + arm64, Windows, macOS"
+	local out="$WORK/reporter" t os arch dir bin
+	for t in linux/amd64 linux/arm64 windows/amd64 darwin/arm64 darwin/amd64; do
+		os=${t%/*}
+		arch=${t#*/}
+		dir="$out/$os-$arch/$REP"
+		mkdir -p "$dir/docs"
+		bin="$dir/$REP"
+		[ "$os" = windows ] && bin="$bin.exe"
+		echo "Compiling $os/$arch ..."
+		if ! CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" -o "$bin" ./cmd/qnreporter; then
+			fail reporter "compiling QNReporter for $os/$arch failed (see above)"
+			return
+		fi
+		put_doc cmd/qnreporter/README.md "$dir/docs/README.md"
+	done
+	local tarflags=""
+	if tar --version 2>/dev/null | grep -qi bsdtar; then
+		tarflags="--no-xattrs --no-mac-metadata --no-acls"
+	elif tar --no-xattrs --version >/dev/null 2>&1; then
+		tarflags="--no-xattrs"
+	fi
+	for arch in amd64 arm64; do
+		local tarf="$DIST/$REP-$VERSION-linux-$arch.tar.xz"
+		rm -f "$tarf"
+		(cd "$out/linux-$arch" && COPYFILE_DISABLE=1 tar $tarflags -cJf "$tarf" "$REP") || { fail reporter "tar failed"; return; }
+		ok "$(basename "$tarf")"
+	done
+	local zipf="$DIST/$REP-$VERSION-windows-amd64.zip"
+	rm -f "$zipf"
+	(cd "$out/windows-amd64" && zip -qrX "$zipf" "$REP") || { fail reporter "zip failed"; return; }
+	ok "$(basename "$zipf")"
+	if ! have lipo; then
+		skip "reporter macOS" "lipo (Xcode command line tools, on a Mac) is needed for the universal macOS program"
+		return
+	fi
+	local mac="$out/macos/$REP"
+	mkdir -p "$mac/docs"
+	lipo -create -output "$mac/$REP" "$out/darwin-arm64/$REP/$REP" "$out/darwin-amd64/$REP/$REP" || { fail reporter "lipo failed"; return; }
+	have codesign && codesign --force --sign - "$mac/$REP" # ad-hoc: required on Apple silicon
+	put_doc cmd/qnreporter/README.md "$mac/docs/README.md"
+	zipf="$DIST/$REP-$VERSION-macos-universal.zip"
+	rm -f "$zipf"
+	if have ditto; then
+		(cd "$out/macos" && COPYFILE_DISABLE=1 ditto -c -k --norsrc --keepParent "$REP" "$zipf") || { fail reporter "zip failed"; return; }
+	else
+		(cd "$out/macos" && zip -qrX "$zipf" "$REP") || { fail reporter "zip failed"; return; }
+	fi
+	ok "$(basename "$zipf")"
 }
 
 # ---------------------------------------------------------------- fyne-cross (Docker/Podman)
@@ -440,7 +530,8 @@ for t in $TARGETS; do
 		mac | macos | darwin) build_mac ;;
 		windows | win) build_windows ;;
 		linux) build_linux ;;
-		*) echo "Unknown target '$t' (use mac, windows, linux)"; exit 1 ;;
+		reporter | qnreporter) build_reporter ;;
+		*) echo "Unknown target '$t' (use mac, windows, linux, reporter)"; exit 1 ;;
 	esac
 done
 

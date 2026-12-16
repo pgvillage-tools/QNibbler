@@ -58,6 +58,7 @@ type reportBuilder struct {
 	newBtn, dupBtn, renBtn, delBtn *widget.Button
 	chapBtn, addBtn, remBtn        *widget.Button
 	upBtn, downBtn, saveBtn        *widget.Button
+	exportBtn                      *widget.Button
 }
 
 func (u *appUI) openReportBuilder() {
@@ -185,7 +186,8 @@ func (b *reportBuilder) build() fyne.CanvasObject {
 	})
 	runBtn := widget.NewButtonWithIcon("Run report…", theme.MediaPlayIcon(), b.run)
 	runBtn.Importance = widget.HighImportance
-	bottom := container.NewBorder(nil, nil, nil, container.NewHBox(b.saveBtn, runBtn), b.status)
+	b.exportBtn = widget.NewButtonWithIcon("Export…", theme.UploadIcon(), b.export)
+	bottom := container.NewBorder(nil, nil, nil, container.NewHBox(b.exportBtn, b.saveBtn, runBtn), b.status)
 
 	inner := container.NewHSplit(middle, container.NewPadded(b.props))
 	inner.Offset = 0.45
@@ -332,6 +334,7 @@ func (b *reportBuilder) buttons() {
 	set(b.upBtn, !ro && b.sel != "")
 	set(b.downBtn, !ro && b.sel != "")
 	set(b.saveBtn, !ro)
+	set(b.exportBtn, b.cur != nil) // built-in reports too
 	switch {
 	case b.cur == nil:
 		b.status.SetText("")
@@ -963,6 +966,7 @@ func (b *reportBuilder) entryProps(e *report.Entry, ro bool) {
 		seed = copyRule(n.Status)
 	}
 	sf := b.u.newStatusFields(querylib.Node{Status: seed}, nil, nil)
+	sf.message.SetMinRowsVisible(5) // as in the query's Report settings
 	b.u.describeColumns(n.SQL, func(names []string, _ []resultset.Kind) { sf.setColumns(names) })
 	var form *widget.Form
 	from := widget.NewRadioGroup([]string{statusFromQuery + ": " + describeRule(n.Status), statusOwn}, nil)

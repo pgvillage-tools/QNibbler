@@ -42,7 +42,7 @@ func (f *fakeDB) Run(_ context.Context, sql string, _ int) (*resultset.Result, e
 		return nil, errors.New("ERROR: permission denied for view pg_hba_file_rules (SQLSTATE 42501)")
 	case strings.Contains(sql, "pg_stat_archiver"):
 		return nil, errors.New("ERROR: something broke (SQLSTATE XX000)")
-	case strings.Contains(sql, "'(background)') as state"):
+	case strings.Contains(sql, "'(unknown)') as state"):
 		r.Columns = []string{"state", "sessions"}
 		r.AddRow([]*string{sp("active"), sp("3")})
 		r.AddRow([]*string{sp("idle"), sp("12")})
@@ -201,6 +201,16 @@ var _ = g.Describe("A health report", func() {
 			Expect(out).To(ContainSubstring(want))
 		}
 		Expect(out).NotTo(ContainSubstring("<script>alert(1)"), "a database value must be escaped")
+	})
+
+	g.It("carries the Nibble logo inside, so it fetches nothing from the internet", func() {
+		var b bytes.Buffer
+		Expect(rep.WriteHTML(&b)).To(Succeed())
+		out := b.String()
+		Expect(out).To(ContainSubstring(`<img src="data:image/png;base64,`))
+		Expect(out).NotTo(MatchRegexp(`src="https?://`), "no image or script from the internet")
+		Expect(out).To(ContainSubstring(`<a href="https://www.nibble-it.nl">`), "the logo still links to the website")
+		Expect(logoPNG[:8]).To(Equal([]byte("\x89PNG\r\n\x1a\n")), "the built-in logo is a PNG")
 	})
 
 	g.It("writes the file (and a copy to look at with QNIBBLE_SAMPLE=path)", func() {
@@ -482,4 +492,79 @@ var _ = g.Describe("A report file", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(s.Reports).To(BeEmpty())
 	})
+})
+
+// same: what a report shows of a check, without the query nodes themselves.
+func sameChecks(a, b *Definition) {
+	Expect(b.Title).To(Equal(a.Title))
+	Expect(b.Groups).To(HaveLen(len(a.Groups)))
+	for i := range a.Groups {
+		Expect(b.Groups[i].ID).To(Equal(a.Groups[i].ID))
+		Expect(b.Groups[i].Checks).To(HaveLen(len(a.Groups[i].Checks)))
+		for j, x := range a.Groups[i].Checks {
+			y := b.Groups[i].Checks[j]
+			Expect([]any{y.Title, y.Explain, y.SQL, y.MinVersion, y.Rule, y.Chart, y.Show, y.Rows, y.Problem, y.See}).
+				To(Equal([]any{x.Title, x.Explain, x.SQL, x.MinVersion, x.Rule, x.Chart, x.Show, x.Rows, x.Problem, x.See}), x.Title)
+		}
+	}
+}
+
+var _ = g.Describe("A report file for QNReporter (.qnr)", func() {
+	now := time.Date(2026, 12, 15, 9, 30, 0, 0, time.UTC)
+
+	g.It("carries a built-in report with every query, and gives the same report as the library", func() {
+		for _, tpl := range Templates() {
+			b, left := Export(tpl, builtinLook(), "QNibbler test", now)
+			Expect(left).To(BeEmpty())
+			Expect(b.Format).To(Equal("qnr"))
+			Expect(b.Report.Builtin).To(BeFalse(), "an exported report is an ordinary report")
+			path := filepath.Join(g.GinkgoT().TempDir(), "r.qnr")
+			Expect(b.WriteFile(path)).To(Succeed())
+			back, err := LoadBundle(path)
+			Expect(err).NotTo(HaveOccurred())
+			sameChecks(Build(tpl, builtinLook()), Build(back.Report, back.Lookup()))
+		}
+	})
+
+	g.It("numbers the queries inside the file, copies a query used twice once, and takes look further along", func() {
+		spec := &Spec{Title: "Mine", Chapters: []*Chapter{
+			{Title: "A", Queries: []*Entry{{Query: 1004}, {Query: 1002, Rows: 5}}},
+			{Title: "B", Queries: []*Entry{{Query: 1002, Title: "Again"}}}}}
+		b, left := Export(spec, Libraries(ownLib(), querylib.Starter()), "QNibbler test", now)
+		Expect(left).To(BeEmpty())
+		Expect(b.Queries).To(HaveLen(3), "Further, Charted and Plain (look further of Further)")
+		for i, q := range b.Queries {
+			Expect(q.ID).To(Equal(i+1), "numbers of the file, not of the library")
+		}
+		Expect(b.Report.Chapters[0].Queries[0].Query).To(Equal(1))
+		Expect(b.Report.Chapters[1].Queries[0].Query).To(Equal(2), "the same query, copied once")
+		Expect(b.Queries[0].See).To(Equal(3))
+		Expect(b.Queries[0].From).To(Equal("Mine / Further"))
+		Expect(spec.Chapters[0].Queries[0].Query).To(Equal(1004), "the report itself is not changed")
+		sameChecks(Build(spec, Libraries(ownLib(), querylib.Starter())), Build(b.Report, b.Lookup()))
+	})
+
+	g.It("leaves out queries with parameters or no longer there, and chapters left empty", func() {
+		spec := &Spec{Title: "Mine", Chapters: []*Chapter{
+			{Title: "A", Queries: []*Entry{{Query: 1001}, {Query: 1003}}},
+			{Title: "B", Queries: []*Entry{{Query: 999999, Title: "Gone one"}}}}}
+		b, left := Export(spec, Libraries(ownLib(), querylib.Starter()), "", now)
+		Expect(left).To(Equal([]Left{{"A", "Detail", "needs {name} parameters"}, {"B", "Gone one", "no longer in the library"}}))
+		Expect(b.Report.Chapters).To(HaveLen(1))
+		Expect(b.Queries).To(HaveLen(1))
+	})
+
+	g.DescribeTable("refuses",
+		func(file, want string) {
+			_, err := ParseBundle([]byte(file))
+			Expect(err).To(MatchError(ContainSubstring(want)))
+		},
+		g.Entry("another file", `{"reports": []}`, "not a QNReporter report file"),
+		g.Entry("no JSON", `hello`, "not a QNReporter report file"),
+		g.Entry("a newer format", `{"format": "qnr", "version": 2, "report": {"title": "T", "chapters": []}}`, "made by a newer QNibbler"),
+		g.Entry("a query that is not in the file", `{"format": "qnr", "version": 1, "report": {"title": "T", "chapters": [{"title": "C", "queries": [{"query": 2}]}]},
+			"queries": [{"id": 1, "name": "Q", "sql": "select 1"}]}`, "uses query 2, which is not in the report file"),
+		g.Entry("a query without SQL", `{"format": "qnr", "version": 1, "report": {"title": "T", "chapters": []}, "queries": [{"id": 1, "name": "Q"}]}`, "has no SQL"),
+		g.Entry("a report without title", `{"format": "qnr", "version": 1, "report": {"title": "", "chapters": []}, "queries": []}`, "has no title"),
+	)
 })

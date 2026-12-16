@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
 	"QNibbler/internal/querylib"
@@ -16,7 +17,8 @@ import (
 // The Report part of the query edit dialog: the status rule (the query's
 // traffic light), the advice, from which PostgreSQL version the query works,
 // and a broader query to look further. Queries are chosen by name; their
-// internal numbers are never shown.
+// internal numbers are never shown. The edit dialog shows a "Report
+// settings…" button with a summary; the fields themselves are in a popup.
 
 // The kinds of status rule the dialog offers.
 const (
@@ -146,6 +148,13 @@ func buildRule(mode, column, warn, crit, message string) (*status.Rule, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	// both levels: the warning must come before the critical
+	switch {
+	case r.WarnAbove != nil && r.CritAbove != nil && *r.WarnAbove >= *r.CritAbove:
+		return nil, fmt.Errorf("the warning (%s) must be lower than the critical value (%s) for %q", warn, crit, modeAbove)
+	case r.WarnBelow != nil && r.CritBelow != nil && *r.WarnBelow <= *r.CritBelow:
+		return nil, fmt.Errorf("the warning (%s) must be higher than the critical value (%s) for %q", warn, crit, modeBelow)
 	}
 	return r, nil
 }
@@ -417,4 +426,86 @@ func rule(n querylib.Node) *status.Rule {
 		return &status.Rule{}
 	}
 	return n.Status
+}
+
+// statusState is what the Report fields hold, to put back after Cancel.
+type statusState struct {
+	mode, column, warn, crit, level, message, version, see string
+}
+
+func (s *statusFields) state() statusState {
+	return statusState{s.mode.Selected, s.column.Text, s.warn.Text, s.crit.Text,
+		s.rowsLevel.Selected, s.message.Text, s.version.Selected, s.see.Selected}
+}
+
+func (s *statusFields) restore(st statusState) {
+	s.column.SetText(st.column)
+	s.warn.SetText(st.warn)
+	s.crit.SetText(st.crit)
+	s.rowsLevel.SetSelected(st.level)
+	s.message.SetText(st.message)
+	s.version.SetSelected(st.version)
+	s.see.SetSelected(st.see)
+	s.mode.SetSelected(st.mode)
+	s.show()
+}
+
+// summary says in one line what the Report fields hold, for next to the
+// button: "Warning above 75, critical above 90 (pct_used) · look further: …".
+func (s *statusFields) summary() string {
+	var tmp querylib.Node
+	if err := s.apply(&tmp); err != nil {
+		return "Status not complete: " + err.Error()
+	}
+	see := ""
+	if s.see.Selected != noSeeChoice {
+		see = s.see.Selected
+	}
+	return reportSummary(tmp.Status, tmp.MinVersion, see)
+}
+
+// reportSummary: the rule in words, the version and the query to look further.
+func reportSummary(r *status.Rule, minVersion int, see string) string {
+	text := describeRule(r)
+	parts := []string{strings.ToUpper(text[:1]) + text[1:]}
+	if minVersion > 0 {
+		parts = append(parts, "from "+versionChoice(minVersion))
+	}
+	if see != "" {
+		parts = append(parts, "look further: "+see)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// button is the row of the edit dialog: "Report settings…" and the summary.
+// The popup shows the fields; OK keeps what was changed (saved with the
+// query), Cancel puts back what was there. A rule that is not complete is
+// said at once, and the popup opens again.
+func (s *statusFields) button(title func() string, w fyne.Window) fyne.CanvasObject {
+	sum := widget.NewLabel(s.summary())
+	sum.Wrapping = fyne.TextWrapWord
+	s.message.SetMinRowsVisible(5) // the popup has room for a longer advice
+	var openFrom func(before statusState)
+	openFrom = func(before statusState) {
+		d := dialog.NewForm("Report settings – "+title(), "OK", "Cancel", s.items(), func(ok bool) {
+			if !ok {
+				s.restore(before)
+				return
+			}
+			var tmp querylib.Node
+			if err := s.apply(&tmp); err != nil {
+				e := dialog.NewError(err, w)
+				e.SetOnClosed(func() { openFrom(before) }) // Cancel still goes back to before
+				e.Show()
+				return
+			}
+			sum.SetText(s.summary())
+		}, w)
+		// as high as the fields need, plus the title and the buttons
+		d.Resize(fyne.NewSize(860, widget.NewForm(s.items()...).MinSize().Height+140))
+		d.Show()
+	}
+	open := func() { openFrom(s.state()) }
+	b := widget.NewButton("Report settings…", open)
+	return container.NewBorder(nil, nil, b, nil, sum)
 }

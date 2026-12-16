@@ -476,6 +476,7 @@ func (u *appUI) menu() *fyne.MainMenu {
 			fyne.NewMenuItem("Report builder…", u.openReportBuilder),
 		),
 		fyne.NewMenu("Help",
+			fyne.NewMenuItem("User manual", u.showManual),
 			fyne.NewMenuItem("Keyboard and tips", u.showTips),
 			fyne.NewMenuItem("About QNibbler", u.showAbout),
 		),
@@ -487,57 +488,6 @@ func orBuiltin(path, builtin string) string {
 		return builtin
 	}
 	return path
-}
-
-func (u *appUI) showTips() {
-	dialog.ShowInformation("Keyboard and tips", strings.Join([]string{
-		shortcutHint() + ".",
-		"With text selected in the editor, Run executes only the selection.",
-		"Click a column header in the Data tab to sort; click again to reverse.",
-		"Click a cell to see its full value at the bottom; the copy button copies it.",
-		"Go to data (top right): a new query always opens on the Data tab; running the same",
-		"query again keeps the tab you are on. Off: a query with a chart opens on the Chart tab.",
-		"Pulse (toolbar): a separate window with nine live tiles (connections, transactions,",
-		"cache hit, locks, longest query, replication, rows, WAL, temp files) over 5–30 minutes.",
-		"Locks (toolbar, or the Waiting locks tile): who blocks whom as a tree, root causes on",
-		"top in red; right-click a session for Explain, Cancel or Terminate. As a table opens",
-		"Blocked sessions in the main window.",
-		"Storage (toolbar): the tables as blocks sized by disk space, per schema, coloured by",
-		"dead rows; click a schema to zoom in, right-click a table for its indexes.",
-		"Advisor (toolbar): a quick check-up; it lists what it sees, with advice and a button",
-		"that opens the query to look at. It runs every query with a status rule (yours and built-in).",
-		"Report builder (Report menu): make your own reports from the query library: chapters of",
-		"queries, each shown as table, chart or both. Health report… runs one and writes it as HTML.",
-		"Status (edit dialog): a query can warn when a value is above, below or equal to something,",
-		"or when there are rows; after running it the status bar shows its traffic light.",
-		"Heatmap (Chart tab): pick the columns for the rows, the columns and the value, e.g. day,",
-		"hour and count; point at a cell for its value. Empty cells have no value in the result.",
-		"Colour (Chart tab, for bar, line and heatmap): pick a palette colour; Save to library",
-		"stores it with the query.",
-		"Explain shows the plan as steps with their share of the cost, plus findings; Query >",
-		"Explain analyze runs the query and measures it. Text shows the plan as psql does.",
-		"Right-click a cell: View record, Copy record as CSV, Show only rows with",
-		"this value, and Cancel/Terminate on a row with a pid.",
-		"Filter rows… (above the grid) keeps the rows containing the text; it only filters",
-		"what is loaded, the query is not changed. Clear filter removes it.",
-		"Export… (under the grid): copy as CSV or for a spreadsheet, save as CSV, JSON or Excel.",
-		"Refresh (toolbar) runs the last query again every 5 to 60 seconds; Stop switches it off.",
-		"A result with a pid column (e.g. Active queries): right-click a row for Explain query,",
-		"Cancel query or Terminate session. Cancel and Terminate always ask first.",
-		"Connect… > Saved: pick a saved server, or Save as… with a name, colour and production",
-		"flag (shared, no passwords). A production server is always read-only.",
-		"A query with a detail query: click a row to run the detail for that row (grid below).",
-		"Under the tree: add a query or folder, edit, delete, move up/down. A new item goes",
-		"into the selected folder, or right after the selected query. Changes are saved",
-		"to the query file at once; the first change of a session keeps a .bak copy.",
-		"The query library is shared by every user of this computer (File > Open data folder).",
-		"Save to library… (SQL tab) stores the editor's SQL and the chosen chart.",
-		"Format (SQL tab and edit dialog) lays out the SQL: new lines and indents, keywords",
-		"in capitals. Nothing else changes; it refuses if the query itself would change.",
-		"Read-only (top right) makes the session refuse changes; statements that",
-		"can change something always ask for confirmation first.",
-		"Leave the password empty to use ~/.pgpass or PGPASSWORD.",
-	}, "\n"), u.w)
 }
 
 func shortcutHint() string {
