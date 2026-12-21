@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"image/color"
 	"math"
 	"strings"
 	"unicode/utf8"
@@ -219,11 +220,13 @@ func LineSVG(labels []string, values []float64, valueName, colour string) string
 }
 
 // HeatSVG draws a heatmap grid: rows down, columns across, the colour of a
-// cell from light (low) to full (high).
+// cell from light (low) to full (high). A legend under the title says which colour
+// is the lowest and which the highest value, and what an empty cell means, as in
+// QNibbler's Chart tab: the values can be read without pointing, also on paper.
 func HeatSVG(h *chart.Heat, valueName, rowName, colName, colour string) string {
 	const (
 		left = 160
-		top  = 70
+		top  = 92 // under the title, the legend and the column labels
 		maxW = 720
 	)
 	cell := 28
@@ -234,14 +237,19 @@ func HeatSVG(h *chart.Heat, valueName, rowName, colName, colour string) string {
 		cell = 10
 	}
 	cellH := 22
-	width := left + cell*len(h.Cols) + 10
-	height := top + cellH*len(h.Rows) + 10
 	base := chart.ColorByName(colour)
+	legend, legendW := heatLegend(h, base)
+	width := left + cell*len(h.Cols) + 10
+	if legendW > width {
+		width = legendW
+	}
+	height := top + cellH*len(h.Rows) + 10
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" width="%d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
 		width, height, width, html.EscapeString(valueName))
 	fmt.Fprintf(&b, `<text x="0" y="16" class="axis-title">%s by %s (rows) and %s (columns)</text>`,
 		html.EscapeString(valueName), html.EscapeString(rowName), html.EscapeString(colName))
+	b.WriteString(legend)
 	for c, name := range h.Cols {
 		fmt.Fprintf(&b, `<text class="tick" transform="translate(%d %d) rotate(-45)">%s</text>`,
 			left+c*cell+cell/2, top-6, html.EscapeString(shorten(name, 10)))
@@ -264,6 +272,36 @@ func HeatSVG(h *chart.Heat, valueName, rowName, colName, colour string) string {
 	}
 	b.WriteString(`</svg>`)
 	return b.String()
+}
+
+// heatLegend draws "low 1 ▮▮▮…▮ 7 high  □ no value" on the line under the title, and
+// gives its width (text widths estimated, generously, for 11 px text).
+func heatLegend(h *chart.Heat, base color.NRGBA) (string, int) {
+	const (
+		y     = 38 // top of the colour strip
+		steps = 24
+		step  = 6
+	)
+	textW := func(s string) int { return int(float64(len([]rune(s)))*6.6) + 2 }
+	var b strings.Builder
+	b.WriteString(`<g class="heat-legend">`)
+	low := "low " + chart.FormatValue(h.Min)
+	fmt.Fprintf(&b, `<text x="0" y="%d" class="tick">%s</text>`, y+10, html.EscapeString(low))
+	x := textW(low) + 8
+	for i := 0; i < steps; i++ {
+		col := chart.HeatColor(base, float64(i)/(steps-1))
+		fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="12" fill="%s" fill-opacity="%.2f"/>`,
+			x+i*step, y, step, chart.Hex(col), float64(col.A)/255)
+	}
+	x += steps*step + 8
+	high := chart.FormatValue(h.Max) + " high"
+	fmt.Fprintf(&b, `<text x="%d" y="%d" class="tick">%s</text>`, x, y+10, html.EscapeString(high))
+	x += textW(high) + 24
+	fmt.Fprintf(&b, `<rect x="%d" y="%d" width="12" height="12" class="heat-empty"/>`, x, y)
+	fmt.Fprintf(&b, `<text x="%d" y="%d" class="tick">no value</text>`, x+18, y+10)
+	x += 18 + textW("no value")
+	b.WriteString(`</g>`)
+	return b.String(), x + 4
 }
 
 // arcPath is one donut segment from fraction a to b (0 = 12 o'clock, clockwise).

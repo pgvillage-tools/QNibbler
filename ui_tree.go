@@ -18,6 +18,11 @@ import (
 // the starter library, so the window always has a tree. With verbose, the
 // warnings of a successful load are shown in a dialog too.
 func (u *appUI) loadLibrary(path string, verbose bool) *querylib.Library {
+	if strings.TrimSpace(path) == "" {
+		// no query file yet: an empty library of your own, the built-in queries
+		// beside it in the Built-in branch (never copied into your file)
+		return querylib.Empty()
+	}
 	lib, err := querylib.Load(path)
 	if err != nil {
 		msg := fmt.Errorf("%v\n\nThe built-in starter library is shown instead.\nChoose another file with File > Open query file…", err)
@@ -42,6 +47,9 @@ func (u *appUI) setLibrary(lib *querylib.Library) {
 	u.tree.Refresh()
 	u.updateTreeInfo()
 	msg := fmt.Sprintf("Loaded %s from %s", countWord(lib.Count(), "query", "queries"), lib.Source)
+	if lib.Source == querylib.NoFileSource {
+		msg = "No query file of your own yet: the built-in queries are in the Built-in branch; + Query or + Folder starts your own"
+	}
 	if n := len(lib.Warnings); n > 0 {
 		msg += fmt.Sprintf(" (%s: File > Reload query file shows them)", countWord(n, "warning", "warnings"))
 	}
@@ -50,7 +58,7 @@ func (u *appUI) setLibrary(lib *querylib.Library) {
 
 func (u *appUI) updateTreeInfo() {
 	src := u.lib.Source
-	if src != querylib.BuiltinSource {
+	if src != querylib.BuiltinSource && src != querylib.NoFileSource {
 		src = shortPath(src)
 	}
 	u.treeInfo.SetText(fmt.Sprintf("%s · %s", countWord(u.lib.Count(), "query", "queries"), src))

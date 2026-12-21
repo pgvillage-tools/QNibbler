@@ -13,9 +13,29 @@ server as one HTML file. It runs on macOS, Windows and Linux.
   Privacy & Security* and click *Open Anyway* next to QNibbler.
 - **Windows**: unzip the folder anywhere and start `QNibbler.exe`. The first time Windows
   may say "Windows protected your PC": click *More info* and *Run anyway*. Keep the
-  folder together: this manual is in its `docs` folder.
+  folder together: this manual is in its `docs` folder. On a virtual desktop, see below.
 - **Linux**: unpack and run `sudo ./install.sh` to install for everyone (with a shared
   query library for your group), or `./install.sh` to install for yourself only.
+
+### Virtual desktops without 3D graphics
+
+QNibbler draws its window with OpenGL 2.1. A virtual desktop (Citrix, Omnissa Horizon,
+Remote Desktop) often has no 3D graphics, and then Windows offers only its own OpenGL
+1.1. QNibbler then says so in a message and stops.
+
+- **To check**: *Device Manager › Display adapters*. Only *Microsoft Basic Display
+  Adapter* (often next to the virtual desktop's own display driver) means no 3D graphics.
+- **Way out 1**: ask the administrator to switch on 3D rendering for the virtual desktop.
+  QNibbler then runs as it is.
+- **Way out 2**, without the administrator: Mesa's software OpenGL. Download the
+  *release-msvc* file of **mesa-dist-win** (github.com/pal1000/mesa-dist-win), and copy
+  `opengl32.dll` and `libgallium_wgl.dll` from its `x64` folder next to `QNibbler.exe`.
+  QNibbler then draws on the processor: a little slower, fine for its work. Only
+  QNibbler uses these files; to undo it, delete them.
+
+QNibbler chooses Mesa's *llvmpipe* driver by itself; the default driver crashes on a
+desktop without a graphics card. If you set `GALLIUM_DRIVER` yourself, your choice is
+kept.
 
 ### Connecting
 
@@ -94,6 +114,9 @@ mode. *Not now* keeps the window open, so you can browse the queries without a d
 
 The *Built-in* queries are read-only and come new with every version. To change one,
 open it and use **Save to library…** in the SQL tab: the copy goes among your own queries.
+
+Your own library starts empty. Your first query or folder creates its file in the data
+folder, holding only what you add.
 
 ### Changing the tree
 

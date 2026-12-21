@@ -102,7 +102,7 @@ func (n *Node) MarshalJSON() ([]byte, error) {
 		Detail      *Node        `json:"detail,omitempty"`
 		Children    *[]*Node     `json:"children,omitempty"`
 	}
-	p := plain{Name: n.Name, QueryID: n.QueryID, Type: n.Type, Description: n.Description,
+	p := plain{Name: n.Name, QueryID: n.QueryID, Type: n.Type, Description: strings.TrimSpace(n.Description),
 		GraphType: n.GraphType, LabCol: n.LabCol, ValCol: n.ValCol, ColCol: n.ColCol, Color: n.Color,
 		Status: n.Status, MinVersion: n.MinVersion, See: n.See, SQL: n.SQL, Detail: n.Detail}
 	if n.Children != nil {
@@ -123,6 +123,9 @@ func (n *Node) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
+	// a description of only spaces, tabs or empty lines (e.g. a Tab typed in
+	// the field by an earlier version) is no description
+	n.Description = strings.TrimSpace(n.Description)
 	n.QueryID = 0
 	if raw := strings.TrimSpace(string(aux.QueryID)); raw != "" && raw != "null" {
 		var num json.Number
@@ -226,6 +229,20 @@ type Library struct {
 
 // BuiltinSource names the starter library.
 const BuiltinSource = "built-in starter library"
+
+// NoFileSource names the user's library before it has a file: empty, with the
+// built-in queries shown beside it in the read-only Built-in branch.
+const NoFileSource = "no query file yet"
+
+// Empty returns the user's library before its first query or folder: no
+// queries, no file. Its first change is saved with SaveAs as a file that holds
+// only what the user added; the built-in queries are never copied into it.
+func Empty() *Library {
+	l := &Library{Roots: []*Node{}, Source: NoFileSource}
+	l.reindex()
+	l.number()
+	return l
+}
 
 // Starter returns the built-in library.
 func Starter() *Library {

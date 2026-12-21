@@ -189,7 +189,7 @@ type statusFields struct {
 	column     *widget.SelectEntry
 	warn, crit *widget.Entry
 	rowsLevel  *widget.RadioGroup // for "There are rows": Warning or Critical
-	message    *widget.Entry
+	message    *textBox
 	version    *widget.Select
 	see        *widget.Select
 	seeIDs     map[string]int
@@ -207,8 +207,7 @@ func (u *appUI) newStatusFields(init querylib.Node, names []string, self *queryl
 	s.crit = widget.NewEntry()
 	s.rowsLevel = widget.NewRadioGroup([]string{"Warning", "Critical"}, nil)
 	s.rowsLevel.Horizontal = true
-	s.message = widget.NewMultiLineEntry() // a short paragraph; line breaks are kept
-	s.message.Wrapping = fyne.TextWrapWord
+	s.message = newTextBox() // a short paragraph; line breaks are kept, Tab moves on
 	s.message.SetMinRowsVisible(3)
 	s.message.SetPlaceHolder("advice shown with a warning, e.g. Run VACUUM ANALYZE on these tables")
 	s.message.SetText(rule(init).Message)

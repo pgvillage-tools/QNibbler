@@ -200,8 +200,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		}
 	}
 
-	desc := widget.NewMultiLineEntry()
-	desc.Wrapping = fyne.TextWrapWord
+	desc := newTextBox() // Tab moves on to the next field
 	desc.SetMinRowsVisible(2)
 	desc.SetText(init.Description)
 	desc.SetPlaceHolder("Shown above the SQL")
@@ -300,7 +299,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		if !ok {
 			return
 		}
-		with := querylib.Node{Name: strings.TrimSpace(name.Text), Description: desc.Text}
+		with := querylib.Node{Name: strings.TrimSpace(name.Text), Description: strings.TrimSpace(desc.Text)}
 		if !folder {
 			with.Type, with.SQL = typ.Text, sql.Text
 			if strings.TrimSpace(detailSQL.Text) != "" {
@@ -370,8 +369,9 @@ func (u *appUI) retryNode(err error, existing *querylib.Node, folder bool, paren
 	e.Show()
 }
 
-// ensureEditable runs next when the library is a file. The built-in starter
-// library is first saved as queries.json in the data folder.
+// ensureEditable runs next when the library is a file. Without a query file
+// yet, the first change starts one: queries.json in the data folder, holding
+// only what the user adds (the built-in queries stay in the Built-in branch).
 func (u *appUI) ensureEditable(next func()) {
 	if u.lib.Editable() {
 		next()
@@ -389,15 +389,23 @@ func (u *appUI) ensureEditable(next func()) {
 		return
 	}
 	dialog.ShowConfirm("Start your own query library",
-		"The built-in starter library cannot be changed. Your changes are saved in\n"+
-			path+",\nstarting from the starter library.\n\n"+u.dataFolderNote(),
+		"Your own queries and folders are saved in\n"+path+".\n\n"+
+			"The built-in queries stay in the Built-in branch, read-only, and come new\n"+
+			"with every version of QNibbler; they are not copied into your file.\n\n"+u.dataFolderNote(),
 		func(ok bool) {
 			if !ok {
 				return
 			}
-			if err := u.lib.SaveAs(path); err != nil {
+			lib := u.lib
+			if lib.Source == querylib.BuiltinSource {
+				lib = querylib.Empty() // never turn the built-in library into your own
+			}
+			if err := lib.SaveAs(path); err != nil {
 				dialog.ShowError(fmt.Errorf("saving %s: %v", path, err), u.w)
 				return
+			}
+			if lib != u.lib {
+				u.setLibrary(lib)
 			}
 			u.updateTreeInfo()
 			u.setStatus("The query library is now " + path)

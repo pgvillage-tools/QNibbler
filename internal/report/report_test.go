@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -401,19 +402,46 @@ var _ = g.Describe("Running a built report", func() {
 		Expect(b.String()).To(ContainSubstring("by row (rows) and day (columns)"))
 		Expect(b.String()).To(ContainSubstring("heat-empty"), "one cell has no value")
 	})
+
+	g.It("gives a heatmap a legend: the lowest and highest value and an empty cell", func() {
+		h, err := chart.BuildHeat([]string{"a", "a", "b"}, []string{"Mon", "Tue", "Mon"}, []float64{1, 5, 3})
+		Expect(err).NotTo(HaveOccurred())
+		svg := HeatSVG(h, "value", "row", "day", "")
+		Expect(svg).To(ContainSubstring(`<g class="heat-legend">`))
+		Expect(svg).To(ContainSubstring(">low 1</text>"))
+		Expect(svg).To(ContainSubstring(">5 high</text>"))
+		Expect(svg).To(ContainSubstring(">no value</text>"))
+		Expect(strings.Count(svg, "<rect")).To(Equal(24+1+4), "the strip, the empty box of the legend, and the 2×2 grid")
+		Expect(strings.Index(svg, "heat-legend")).To(BeNumerically("<", strings.Index(svg, `rotate(-45)`)), "the legend above the column labels")
+	})
+
+	g.It("makes a narrow heatmap wide enough for its legend", func() {
+		h, err := chart.BuildHeat([]string{"a", "a", "b"}, []string{"Mon", "Tue", "Mon"}, []float64{1, 5, 3})
+		Expect(err).NotTo(HaveOccurred())
+		svg := HeatSVG(h, "value", "row", "day", "")
+		var w, ht int
+		_, err = fmt.Sscanf(svg[strings.Index(svg, "viewBox"):], `viewBox="0 0 %d %d"`, &w, &ht)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(w).To(BeNumerically(">=", 330), "two columns alone would be 226 wide")
+	})
 })
 
 type heatDB struct{}
 
 func (heatDB) Run(_ context.Context, sql string, _ int) (*resultset.Result, error) {
-	r := &resultset.Result{Columns: []string{"row", "day", "value"}}
 	if strings.Contains(sql, "server_version_num") {
-		return r, nil
+		return &resultset.Result{Columns: []string{"row", "day", "value"}}, nil
 	}
+	return heatResult(), nil
+}
+
+// heatResult: rows a and b, days Mon and Tue, values 1, 5 and 3; b/Tue has no value.
+func heatResult() *resultset.Result {
+	r := &resultset.Result{Columns: []string{"row", "day", "value"}}
 	r.AddRow([]*string{sp("a"), sp("Mon"), sp("1")})
 	r.AddRow([]*string{sp("a"), sp("Tue"), sp("5")})
 	r.AddRow([]*string{sp("b"), sp("Mon"), sp("3")})
-	return r, nil
+	return r
 }
 
 var _ = g.Describe("A report file", func() {

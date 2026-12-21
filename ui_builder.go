@@ -809,12 +809,12 @@ func (b *reportBuilder) setProps(title string, o fyne.CanvasObject) {
 }
 
 // textField is an entry that writes into the report as it is typed.
-func (b *reportBuilder) textField(value string, multi bool, ro bool, set func(string)) *widget.Entry {
-	e := widget.NewEntry()
+func (b *reportBuilder) textField(value string, multi bool, ro bool, set func(string)) *textBox {
+	e := newTextBox() // in a multi-line introduction too, Tab moves on to the next field
 	if multi {
-		e = widget.NewMultiLineEntry()
-		e.Wrapping = fyne.TextWrapWord
 		e.SetMinRowsVisible(5)
+	} else {
+		e.MultiLine, e.Wrapping = false, fyne.TextWrapOff
 	}
 	e.SetText(value)
 	e.OnChanged = func(s string) {

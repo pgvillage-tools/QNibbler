@@ -47,7 +47,7 @@ func (u *appUI) showAbout() {
 	for _, line := range []string{
 		"Data folder: " + u.data.Dir,
 		"(" + u.data.Why + ")",
-		"Query library: " + orBuiltin(u.queryFile(), "built-in starter library"),
+		"Query library: " + orBuiltin(u.queryFile(), "none of your own yet (the built-in queries are in the Built-in branch)"),
 		"Reports: " + u.reportsLine(),
 		"Your settings: " + u.cfgPath,
 	} {

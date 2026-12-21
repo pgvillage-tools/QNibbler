@@ -3,6 +3,60 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
+## 2.14.0 – 2026-12-21
+
+**Reports**
+
+- A heatmap in a report has a legend, as in QNibbler's Chart tab: the lowest value, the
+  colour strip, the highest value, and an empty box for "no value". Light and dark cells
+  can be read without pointing at them, also on paper. A narrow heatmap is made wide
+  enough for its legend. (TODO 1)
+
+- The chapter list at the top of a report: both columns start at the same height (the
+  first column started a few pixels lower), as in the manual.
+
+**Sample report**
+
+- `docs/sample-report.html`, shipped since 2.13.0, was stale: made by QNibble 2.0.0 on
+  2026-11-19, and it loaded the logo from the internet. It is now the built-in Health
+  report made by 2.14.0, from a test database, with everything inside the page.
+- From now on it is made fresh with every version, and two specs guard it: the sample
+  must be made by the version in `build/VERSION`, and no file in `docs/` may load
+  anything from the internet.
+
+**Windows without OpenGL (virtual desktops)** (TODO 13–15)
+
+- Found on an Omnissa Horizon desktop without 3D graphics: QNibbler could not make its
+  window, said nothing and kept running invisibly, one process per start. Now it checks
+  OpenGL before opening its window (`internal/glcheck`: a hidden window, a context, the
+  version) and, below 2.1, shows a Windows message box with what it found, why, and the
+  two ways out, and stops.
+- Mesa's software OpenGL next to `QNibbler.exe` (`opengl32.dll` and `libgallium_wgl.dll`)
+  now works without more: QNibbler chooses Mesa's llvmpipe driver itself, because the
+  default driver (d3d12) opens the window and crashes within half a second on a desktop
+  without a graphics card. A `GALLIUM_DRIVER` set by the user is kept.
+- The manual has a section *Virtual desktops without 3D graphics*: how to check, and the
+  two ways out (3D rendering switched on by the administrator; Mesa next to the exe).
+
+**Query library** (TODO 16)
+
+- A new library of your own starts empty. With no `queries.json` yet, the first change
+  (e.g. *+ Folder*) saved the whole starter library as your own file and added the change
+  to it: 53 copies that never get updated, next to the Built-in branch. Now the file holds
+  only what you add, and the dialog says the built-in queries stay in the Built-in
+  branch. The tree shows the Built-in branch from the first start.
+- Tab moves on to the next field in the multi-line text fields too (Description, the
+  advice of *Report settings…*, the introductions in the Report builder): it used to type
+  a tab character there on Windows (not on macOS), so tabbing through the edit dialog
+  left `"description": "\t\t"` in the file. The SQL boxes keep Tab for indentation. A
+  description of only spaces, tabs or empty lines is saved and read as none, also from
+  older files.
+
+Tests: 602 specs in 22 packages (17 new: the heatmap legend and its width; nothing in
+docs/ from the internet; the sample report of this version; reading the OpenGL version,
+2.1 or newer, the message, nothing done on macOS and Linux; a new library: empty, a first
+folder saved alone, numbers from 1000; a description of only tabs read as none).
+
 ## 2.13.0 – 2026-12-16
 
 **User manual**

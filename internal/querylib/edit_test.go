@@ -165,6 +165,53 @@ var _ = Describe("The built-in library", func() {
 	})
 })
 
+var _ = Describe("A new library of your own", func() {
+	It("starts empty, without a file, and is not the built-in library", func() {
+		l := Empty()
+		Expect(l.Count()).To(Equal(0))
+		Expect(l.Roots).To(BeEmpty())
+		Expect(l.Editable()).To(BeFalse())
+		Expect(l.Source).To(Equal(NoFileSource))
+		Expect(l.Source).NotTo(Equal(BuiltinSource))
+	})
+
+	It("saves a first folder as a file with only that folder: no built-in query is copied", func() {
+		l := Empty()
+		p := filepath.Join(GinkgoT().TempDir(), "queries.json")
+		Expect(l.SaveAs(p)).To(Succeed())
+		Expect(l.Editable()).To(BeTrue())
+		Expect(l.Add(nil, NewFolder("Robert's Library"), nil)).To(Succeed())
+		Expect(l.Save(false)).To(Succeed())
+
+		back, err := Load(p)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(names(back.Roots)).To(Equal([]string{"Robert's Library"}))
+		Expect(back.Count()).To(Equal(0))
+	})
+
+	It("numbers its first query from 1000, apart from the built-in numbers", func() {
+		l := Empty()
+		Expect(l.SaveAs(filepath.Join(GinkgoT().TempDir(), "queries.json"))).To(Succeed())
+		q := NewQuery("KEEPALIVE", "select 1")
+		Expect(l.Add(nil, q, nil)).To(Succeed())
+		Expect(q.QueryID).To(Equal(1000))
+	})
+})
+
+var _ = Describe("A description", func() {
+	It("of only spaces, tabs or empty lines (a Tab typed in the field) is read as no description", func() {
+		l, err := Parse([]byte(`[{"name": "F", "children": [
+			{"name": "Keepalive", "sql": "select 1", "description": "\t\t"},
+			{"name": "Two", "sql": "select 2", "description": "  Line one.\nLine two.\n\n "}]}]`), "test")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(l.Find("F/Keepalive").Description).To(BeEmpty())
+		Expect(l.Find("F/Two").Description).To(Equal("Line one.\nLine two."), "the line break inside stays")
+		data, err := l.JSON()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(data)).NotTo(ContainSubstring(`\t`))
+	})
+})
+
 var _ = Describe("A change on disk", func() {
 	It("is seen, and is gone again after an own save", func() {
 		l, p := load()

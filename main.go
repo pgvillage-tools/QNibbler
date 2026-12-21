@@ -6,11 +6,21 @@
 package main
 
 import (
+	"os"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
+
+	"QNibbler/internal/glcheck"
 )
 
 func main() {
+	// Windows without OpenGL 2.1 (a virtual desktop without 3D graphics): say
+	// why and stop, instead of running on without a window
+	if msg := glcheck.Problem(); msg != "" {
+		glcheck.Alert("QNibbler", msg)
+		os.Exit(1)
+	}
 	a := app.NewWithID("nl.nibble-it.qnibbler")
 	a.SetIcon(appIcon)
 	w := a.NewWindow("QNibbler – Nibble-IT PostgreSQL Database Browser " + version)
