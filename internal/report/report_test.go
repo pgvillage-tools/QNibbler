@@ -403,6 +403,30 @@ var _ = g.Describe("Running a built report", func() {
 		Expect(b.String()).To(ContainSubstring("heat-empty"), "one cell has no value")
 	})
 
+	g.It("draws a heatmap in the wide form: every number column a column, in the order of the query", func() {
+		lib, err := querylib.Parse([]byte(`{"next_id": 1002, "queries": [{"name": "Wide", "query_id": 1001, "sql": "select wide", "graph": "heatmap", "heat_layout": "wide", "labelcol": 0}]}`), "t")
+		Expect(err).NotTo(HaveOccurred())
+		d := Build(&Spec{Title: "T", Chapters: []*Chapter{{Title: "C", Queries: []*Entry{{Query: 1001}}}}}, Libraries(lib, nil))
+		rep := Run(context.Background(), wideDB{}, d, Meta{}, nil)
+		var b bytes.Buffer
+		Expect(rep.WriteHTML(&b)).To(Succeed())
+		html := b.String()
+		Expect(html).To(ContainSubstring("values by database (rows) and the number columns"))
+		Expect(strings.Index(html, ">active</text>")).To(BeNumerically("<", strings.Index(html, ">idle</text>")))
+		Expect(html).NotTo(ContainSubstring(">note</text>"), "a text column is no heatmap column")
+	})
+
+	g.It("carries the wide form along in a .qnr report file", func() {
+		lib, err := querylib.Parse([]byte(`{"next_id": 1002, "queries": [{"name": "Wide", "query_id": 1001, "sql": "select wide", "graph": "heatmap", "heat_layout": "wide", "labelcol": 0}]}`), "t")
+		Expect(err).NotTo(HaveOccurred())
+		spec := &Spec{Title: "T", Chapters: []*Chapter{{Title: "C", Queries: []*Entry{{Query: 1001}}}}}
+		bundle, _ := Export(spec, Libraries(lib, nil), "test", time.Now())
+		Expect(bundle.Queries[0].HeatLayout).To(Equal("wide"))
+		n, _ := bundle.Lookup()(bundle.Report.Chapters[0].Queries[0].Query)
+		Expect(n).NotTo(BeNil())
+		Expect(n.WideHeat()).To(BeTrue())
+	})
+
 	g.It("gives a heatmap a legend: the lowest and highest value and an empty cell", func() {
 		h, err := chart.BuildHeat([]string{"a", "a", "b"}, []string{"Mon", "Tue", "Mon"}, []float64{1, 5, 3})
 		Expect(err).NotTo(HaveOccurred())
@@ -425,6 +449,19 @@ var _ = g.Describe("Running a built report", func() {
 		Expect(w).To(BeNumerically(">=", 330), "two columns alone would be 226 wide")
 	})
 })
+
+// wideDB gives a result in the wide form: databases × states, a text column in between.
+type wideDB struct{}
+
+func (wideDB) Run(_ context.Context, sql string, _ int) (*resultset.Result, error) {
+	r := &resultset.Result{Columns: []string{"database", "active", "note", "idle"}}
+	if strings.Contains(sql, "server_version_num") {
+		return r, nil
+	}
+	r.AddRow([]*string{sp("duo"), sp("3"), sp("x"), sp("10")})
+	r.AddRow([]*string{sp("nibble"), sp("1"), sp("y"), nil})
+	return r, nil
+}
 
 type heatDB struct{}
 

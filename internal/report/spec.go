@@ -326,7 +326,7 @@ func buildCheck(e *Entry, look Lookup) Check {
 		return c
 	}
 	if g := n.Graph(); g != "" {
-		c.Chart = &ChartSpec{Type: g, Label: n.LabCol, Value: n.ValCol, Col: n.ColCol, Color: n.Color}
+		c.Chart = &ChartSpec{Type: g, Label: n.LabCol, Value: n.ValCol, Col: n.ColCol, Wide: n.WideHeat(), Color: n.Color}
 	}
 	if c.Show == "" {
 		c.Show = ShowTable

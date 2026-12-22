@@ -88,7 +88,9 @@ type appUI struct {
 	chart                             *chartView
 	chartType, chartLabel, chartValue *widget.Select
 	chartCol                          *widget.Select // heatmap: the column of the heatmap columns
+	chartLayout                       *widget.Select // heatmap: Long (rows, columns, value) or Wide (one column per value)
 	chartLabelTxt, chartColTxt        *widget.Label  // "Labels"/"Rows", "Columns"
+	chartValueTxt                     *widget.Label  // "Values" (hidden for a wide heatmap)
 	chartColor                        *widget.Select // bar, line, heatmap: the palette colour
 	chartColorTxt                     *widget.Label
 	chartSwatch                       *canvas.Rectangle
@@ -222,8 +224,10 @@ func (u *appUI) build() fyne.CanvasObject {
 	u.chart = newChartView()
 	u.chartType = widget.NewSelect([]string{"None", "Bar", "Line", "Pie", "Heatmap"}, func(string) { u.onChartControls() })
 	u.chartCol = widget.NewSelect(nil, func(string) { u.onChartControls() })
+	u.chartLayout = widget.NewSelect([]string{layoutLong, layoutWide}, func(string) { u.onChartControls() })
 	u.chartLabelTxt = widget.NewLabel("Labels")
 	u.chartColTxt = widget.NewLabel("Columns")
+	u.chartValueTxt = widget.NewLabel("Values")
 	u.chartColor = widget.NewSelect(colorChoices(), func(string) { u.onChartControls() })
 	u.chartColorTxt = widget.NewLabel("Colour")
 	u.chartSwatch = newSwatch()
@@ -241,12 +245,13 @@ func (u *appUI) build() fyne.CanvasObject {
 	u.chartValue = widget.NewSelect(nil, func(string) { u.onChartControls() })
 	u.suppress = true
 	u.chartType.SetSelected("None")
+	u.chartLayout.SetSelected(layoutLong)
 	u.suppress = false
 	u.chartMsg = widget.NewLabel("Run a query, then pick a chart type and the columns to use.")
 	u.chartBase = u.chartMsg.Text
 	u.chartMsg.Wrapping = fyne.TextWrapWord
-	controls := container.NewHBox(widget.NewLabel("Chart"), u.chartType,
-		u.chartLabelTxt, u.chartLabel, u.chartColTxt, u.chartCol, widget.NewLabel("Values"), u.chartValue,
+	controls := container.NewHBox(widget.NewLabel("Chart"), u.chartType, u.chartLayout,
+		u.chartLabelTxt, u.chartLabel, u.chartColTxt, u.chartCol, u.chartValueTxt, u.chartValue,
 		u.chartColorTxt, container.NewCenter(u.chartSwatch), u.chartColor)
 	u.showChartCols("")
 	chartTab := container.NewBorder(container.NewVBox(controls, u.chartMsg), nil, nil, nil, container.NewVScroll(u.chart))

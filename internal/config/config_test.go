@@ -82,3 +82,51 @@ var _ = Describe("Settings file", func() {
 		Expect(c.QueryFile).To(Equal("/y.json"), "the old settings must not overwrite the new ones")
 	})
 })
+
+var _ = Describe("The Storage settings", func() {
+	It("default to dead rows, and an index share of 50 and 75 % from 8 MB", func() {
+		c := Defaults()
+		Expect(c.StorageByIndexAtStart()).To(BeFalse())
+		Expect([]int{c.IndexWarnPct, c.IndexCritPct, c.IndexMinMB}).To(Equal([]int{50, 75, 8}))
+	})
+
+	It("are read back, also a smallest size of 0", func() {
+		p := filepath.Join(GinkgoT().TempDir(), "config.json")
+		c := Defaults()
+		c.StorageColour, c.IndexWarnPct, c.IndexCritPct, c.IndexMinMB = StorageByIndex, 30, 60, 0
+		Expect(Save(p, c)).To(Succeed())
+		c2, err := Load(p)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(c2.StorageByIndexAtStart()).To(BeTrue())
+		Expect([]int{c2.IndexWarnPct, c2.IndexCritPct, c2.IndexMinMB}).To(Equal([]int{30, 60, 0}))
+	})
+
+	It("are the defaults in an older file, and after impossible limits", func() {
+		dir := GinkgoT().TempDir()
+		p := filepath.Join(dir, "config.json")
+		Expect(os.WriteFile(p, []byte(`{"QueryFile":"/q.json"}`), 0o600)).To(Succeed())
+		c, _ := Load(p)
+		Expect([]int{c.IndexWarnPct, c.IndexCritPct, c.IndexMinMB}).To(Equal([]int{50, 75, 8}))
+		Expect(os.WriteFile(p, []byte(`{"StorageColour":"pink","IndexWarnPct":80,"IndexCritPct":70,"IndexMinMB":3}`), 0o600)).To(Succeed())
+		c, _ = Load(p)
+		Expect(c.StorageByIndexAtStart()).To(BeFalse())
+		Expect([]int{c.IndexWarnPct, c.IndexCritPct, c.IndexMinMB}).To(Equal([]int{50, 75, 8}))
+	})
+
+	DescribeTable("check the limits",
+		func(warn, crit, minMB int, wrong string) {
+			err := CheckIndexLimits(warn, crit, minMB)
+			if wrong == "" {
+				Expect(err).NotTo(HaveOccurred())
+			} else {
+				Expect(err).To(MatchError(ContainSubstring(wrong)))
+			}
+		},
+		Entry("the defaults", 50, 75, 8, ""),
+		Entry("every table", 1, 99, 0, ""),
+		Entry("0 %", 0, 75, 8, "from 1 to 99"),
+		Entry("100 %", 50, 100, 8, "from 1 to 99"),
+		Entry("warning not below critical", 75, 75, 8, "below the critical"),
+		Entry("a negative size", 50, 75, -1, "0 MB or more"),
+	)
+})

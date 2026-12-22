@@ -68,7 +68,7 @@ bash build/package.sh 2.0.0 mac  # one target
 ## Tests
 
 The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers
-(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 602 specs in 22 packages;
+(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 650 specs in 22 packages;
 they need no database and no screen, and run in about a second:
 
 ```sh
@@ -94,10 +94,10 @@ Writing specs (lessons from pgdemo and this conversion):
 
 | Package | Specs | What they check |
 |---|---|---|
-| QNibbler (main) | 65 | the user manual found from the program (inside the macOS app, next to the program, where install.sh puts it, not found) and the chapter Keyboard and tips in the manual and the build; result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation; the status rule in the edit dialog (read and built back, refusals, versions, warning and critical in the right order, in words, the summary next to *Report settings…*); the traffic light in the status bar; the Report builder (tree ids, labels, search, counting in words, the first line of the advice, the title of a copy, an own rule copied from the query, rules compared); the delete warning for queries in a report; the Advisor (own and built-in rules, each SQL once, look further); what an export left out |
-| `cmd/qnreporter` | 12 | QNReporter: a built-in report and an exported file run read-only, the HTML and the line on the screen, the output name ({host} {db} {date} {time} {report}, the local socket), exit codes, --list without connecting, wrong options, no connection, --version and --help |
-| `internal/chart` | 35 | axis scales and ticks; number formats; pie slices and the donut; the heatmap grid (order, numeric sort, empty cells, sums, limits), its colour and text colour; the colour names; the 0–100 axis of percentage columns |
-| `internal/config` | 6 | a QNibble 1 settings file, the defaults, no password written, the copy from the old app folder |
+| QNibbler (main) | 71 | the user manual found from the program (inside the macOS app, next to the program, where install.sh puts it, not found) and the chapter Keyboard and tips in the manual and the build; result filters (only / hide a value or NULL, OR within a column, AND across columns, labels); the pid column; the Cancel/Terminate confirmation; the status rule in the edit dialog (read and built back, refusals, versions, warning and critical in the right order, in words, the summary next to *Report settings…*); the traffic light in the status bar; the Report builder (tree ids, labels, the tree of Add queries (built-in then yours, a folder ticks its queries and subfolders but not the greyed ones, "(3 of 5)", the order of the tree, the search opening folders and keeping ticks, Select none, the status line with what was skipped), counting in words, the first line of the advice, the title of a copy, an own rule copied from the query, rules compared); the delete warning for queries in a report; the summary of an import; the Advisor (own and built-in rules, each SQL once, look further); what an export left out |
+| `cmd/qnreporter` | 16 | QNReporter: a built-in report and an exported file run read-only, the HTML and the line on the screen, the output name ({host} {db} {date} {time} {report}, the local socket), exit codes, --list without connecting, wrong options, no connection, --version and --help; the --summary JSON (counts, findings worst first, to a file or the standard output, also without a report) |
+| `internal/chart` | 39 | axis scales and ticks; number formats; pie slices and the donut; the heatmap grid (order, numeric sort, empty cells, sums, limits; the wide form: order of the query, NULLs, sums, no number columns), its colour and text colour; the colour names; the 0–100 axis of percentage columns |
+| `internal/config` | 15 | a QNibble 1 settings file, the defaults, no password written, the copy from the old app folder; the Storage settings (defaults, read back, older files, impossible limits, the checks of the dialog) |
 | `internal/connlist` | 11 | saved connections: names, find by place, replace, colours, the file without password and with its rights |
 | `internal/datadir` | 13 | the shared data folder per system, the order of finding it, the fallback with a warning, copying, moving over from QNibble 1 |
 | `internal/glcheck` | 9 | reading the OpenGL version (Windows' own 1.1, Mesa, a driver, OpenGL ES, nothing), 2.1 or newer and an unreadable version not stopping QNibbler, the message (what was found, the two ways out, the manual chapter), nothing done on macOS and Linux |
@@ -109,13 +109,13 @@ Writing specs (lessons from pgdemo and this conversion):
 | `internal/pg` | 9 | booleans in cells, the quoted connection string, the password hidden |
 | `internal/plan` | 18 | estimated, analyzed, nested and disk-sort plans: shares, findings, advice; parse errors; filter columns (1 spec only prints, with `DUMP=1`) |
 | `internal/pulse` | 19 | rates between samples, tile levels, a standby, the history, number formats, every tile opens a built-in query |
-| `internal/querylib` | 57 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library (53 queries, rules, look further), QNibble 1 files, finding a query, heatmap fields; internal numbers (from 1000, text ids, duplicates, next_id, copies, deleted numbers, the built-in 1–999); the status, min_version and see fields; a new library of your own (empty, a first folder saved alone, numbers from 1000); a description of only tabs or spaces read and saved as none |
+| `internal/querylib` | 60 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library (54 queries, rules, look further), QNibble 1 files, finding a query, heatmap fields (the wide-form demos); internal numbers (from 1000, text ids, duplicates, next_id, copies, deleted numbers, the built-in 1–999); the status, min_version and see fields; a new library of your own (empty, a first folder saved alone, numbers from 1000); a description of only tabs or spaces read and saved as none |
 | `internal/status` | 10 | status rules: the column by name or position, thresholds, rows, OK and Info, the JSON form; an empty rule is Info; statuses |
-| `internal/report` | 55 | the built-in reports (chapters, every query in the library and able to run, look further); building a report from the libraries (own first, title, show, rows, status of an entry, removed queries, parameters); rules; a full run with a fake database, the HTML (escaped, subtitle, introductions, line chart and heatmap with its legend, table or chart only, rows shown but all rated, "For information", "1 warning", the logo inside the report); the `.qnr` report file (the same report as from the library, numbers of the file, a query used twice copied once, look further along, left out: parameters and removed queries, refused files); a cancelled run; the report file (empty, saved, .bak, changed on disk, which reports use a query, refused files) |
-| `internal/resultset` | 30 | cells and CSV, chart series, summaries, sorting, TSV/JSON/Excel export, Excel column names, a subset |
+| `internal/report` | 63 | the built-in reports (chapters, every query in the library and able to run, look further); building a report from the libraries (own first, title, show, rows, status of an entry, removed queries, parameters); rules; a full run with a fake database, the HTML (escaped, subtitle, introductions, line chart and heatmap with its legend, the wide form, table or chart only, rows shown but all rated, "For information", "1 warning", the logo inside the report); the `.qnr` report file (the same report as from the library, numbers of the file, a query used twice copied once, look further along, left out: parameters and removed queries, refused files); importing a `.qnr` file (copies in a new folder named after the report, never linked, numbers of your own, look further and entries pointing to the copies, free titles and folder names, an empty library, refused files); a cancelled run; the report file (empty, saved, .bak, changed on disk, which reports use a query, refused files) |
+| `internal/resultset` | 32 | cells and CSV, chart series, a wide result for a heatmap, summaries, sorting, TSV/JSON/Excel export, Excel column names, a subset |
 | `internal/sqlfmt` | 98 | every shipped query (the built-in library) formats the same twice; layout; literals and comments kept; odd input; `Same`; SELECT column names; `$1` parameters |
 | `internal/sqlguard` | 38 | read or write for 35 statements (comments, literals, dollar quotes, side-effect functions); statement counting |
-| `internal/treemap` | 36 | squarified layout (areas, no overlap, inside, square enough); grouping and the smaller tables; colours by dead rows; words; the schema selector; the table panel |
+| `internal/treemap` | 48 | squarified layout (areas, no overlap, inside, square enough); grouping and the smaller tables; colours by dead rows; colours by index share (limits, small tables, no size, the summary, the selector, the line under the mouse, the legend); words; the schema selector; the table panel |
 
 ## The query file
 
@@ -141,6 +141,7 @@ highest internal query number handed out (a plain list, as in version 1, is read
 | `graph` | `none`, `bar`, `line`, `pie` or `heatmap` (opens the Chart tab after running). |
 | `labelcol`, `valcol` | Column numbers (from 0) for the chart labels and values; for a heatmap `labelcol` gives the rows. |
 | `colcol` | Heatmap only: the column number of the heatmap columns. |
+| `heat_layout` | Heatmap only: `wide` when the result already is the grid (one column per value across): `labelcol` gives the rows and every number column is a heatmap column, in the order of the SQL; `colcol` and `valcol` are not used. Without it, the long form. |
 | `color` | Bar, line, heatmap: `blue` (default), `orange`, `green`, `red`, `purple`, `teal`, `ochre`, `pink`, `slate` or `brown`. |
 | `type`, `description` | Free text, shown above the SQL. |
 | `status` | The traffic light of the result: `{"column": "dead_pct", "warn_above": 20, "crit_above": 50, "message": "advice"}`. Also `warn_below` / `crit_below`, `warn_equals` / `crit_equals` (text), `warn_if_rows` / `crit_if_rows`, `warn_above_rows`. Shown in the status bar after running; reports and the Advisor use it. Set it in the edit dialog with *Report settings…* (with the advice, *From version* and *Look further*). |
@@ -282,10 +283,20 @@ QNReporter --file weekly.qnr --host db1 --db sales --user monitor --out /var/rep
 
 The connection is as with psql (`--host --port --db --user --sslmode`, or the `PG*`
 variables and `PGSERVICE`); the password only from `~/.pgpass` or `PGPASSWORD`. Exit code
-0 (OK), 1 (warnings or failed checks), 2 (critical), 3 (no report). It is a separate,
+0 (OK), 1 (warnings or failed checks), 2 (critical), 3 (no report); `--summary FILE`
+writes the result as JSON as well (counts, findings, exit code; also with no report),
+for a monitoring system. It is a separate,
 pure Go program (`cmd/qnreporter`, about 10 MB, no dependencies) with its own packages
 for Linux amd64 and arm64, Windows and macOS; `cmd/qnreporter/README.md` (also in the
 packages) has all options and examples for cron and a systemd timer.
+
+Export is there for QNReporter. **Import…** in the Report builder is a convenience on the
+side: it takes a `.qnr` file in, for instance from a colleague. The report is added (with
+" (2)" when the title exists), and its queries are copied into a new folder named after
+it, *Imported · <title>*, with new numbers of your own library, so nothing is doubled or
+overwritten. What to do with them is up to you: keep the folder, move the queries into
+your own folders (Edit › Folder; the report keeps working), or delete them and add your
+own versions to the report.
 
 Earlier versions had *File > Edit report checks…* and a `report-checks.json`; since
 2.10.0 reports are built from the query library and that file is no longer read.
@@ -304,6 +315,9 @@ Windows `%AppData%\QNibbler\`, Linux `~/.config/QNibbler/`). *File > Settings…
 | `StatementTimeoutSeconds` | 120 | server-side timeout, 0 = none |
 | `AllowWrites` | false | start sessions writable |
 | `AutoRun` | true | run a read-only query when clicked in the tree |
+| `StorageColour` | empty | `index`: the Storage treemap opens coloured by index share; empty = dead rows |
+| `IndexWarnPct`, `IndexCritPct` | 50, 75 | index share (% of a table's size) for orange and red, 1–99, warning below critical |
+| `IndexMinMB` | 8 | tables smaller than this stay green by index share; 0 = every table |
 | `LastConnection` | | host, port, user, database, SSL mode (no password) |
 
 ## Versioning

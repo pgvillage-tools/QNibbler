@@ -54,6 +54,7 @@ type BundleQuery struct {
 	LabCol      int          `json:"labelcol,omitempty"`
 	ValCol      int          `json:"valcol,omitempty"`
 	ColCol      int          `json:"colcol,omitempty"`
+	HeatLayout  string       `json:"heat_layout,omitempty"`
 	Color       string       `json:"color,omitempty"`
 	Status      *status.Rule `json:"status,omitempty"`
 	MinVersion  int          `json:"min_version,omitempty"`
@@ -77,7 +78,8 @@ func Export(sp *Spec, look Lookup, generator string, now time.Time) (*Bundle, []
 		}
 		q := &BundleQuery{ID: len(b.Queries) + 1, From: path, Name: n.Name, Description: n.Description, SQL: n.SQL,
 			GraphType: n.Graph(), LabCol: n.LabCol, ValCol: n.ValCol, ColCol: n.ColCol, Color: n.Color,
-			Status: copyRule(n.Status), MinVersion: n.MinVersion}
+			HeatLayout: wideLayout(n),
+			Status:     copyRule(n.Status), MinVersion: n.MinVersion}
 		b.Queries = append(b.Queries, q)
 		ids[n] = q.ID
 		queue = append(queue, n)
@@ -224,7 +226,8 @@ func (b *Bundle) Lookup() Lookup {
 	for _, q := range b.Queries {
 		nodes[q.ID] = &querylib.Node{Name: q.Name, Description: q.Description, SQL: q.SQL, QueryID: q.ID,
 			GraphType: q.GraphType, LabCol: q.LabCol, ValCol: q.ValCol, ColCol: q.ColCol, Color: q.Color,
-			Status: q.Status, MinVersion: q.MinVersion, See: q.See}
+			HeatLayout: q.HeatLayout,
+			Status:     q.Status, MinVersion: q.MinVersion, See: q.See}
 		from[q.ID] = q.From
 		if from[q.ID] == "" {
 			from[q.ID] = q.Name
@@ -236,4 +239,12 @@ func (b *Bundle) Lookup() Lookup {
 		}
 		return nil, ""
 	}
+}
+
+// wideLayout is the heat_layout of a query in a report file: "wide" or none.
+func wideLayout(n *querylib.Node) string {
+	if n.WideHeat() {
+		return querylib.HeatWide
+	}
+	return ""
 }

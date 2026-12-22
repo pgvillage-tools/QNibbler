@@ -57,6 +57,26 @@ func BuildHeat(rows, cols []string, vals []float64) (*Heat, error) {
 		return nil, fmt.Errorf("The heatmap rows have %d different values; at most %d fit. Group the values in the query, or limit them.", len(h.Rows), MaxHeatRows)
 	}
 	ri, ci := index(h.Rows), index(h.Cols)
+	h.emptyCells()
+	for i := range vals {
+		h.add(ri[rows[i]], ci[cols[i]], vals[i])
+	}
+	h.finish()
+	return h, nil
+}
+
+// add puts a value in a cell; a cell that has one already gets the sum.
+func (h *Heat) add(r, c int, v float64) {
+	if old := h.Cells[r][c]; !math.IsNaN(old) {
+		h.Cells[r][c] = old + v
+		h.Summed = true
+	} else {
+		h.Cells[r][c] = v
+	}
+}
+
+// emptyCells makes the grid with no value in any cell.
+func (h *Heat) emptyCells() {
 	h.Cells = make([][]float64, len(h.Rows))
 	for r := range h.Cells {
 		h.Cells[r] = make([]float64, len(h.Cols))
@@ -64,15 +84,50 @@ func BuildHeat(rows, cols []string, vals []float64) (*Heat, error) {
 			h.Cells[r][c] = math.NaN()
 		}
 	}
-	for i := range vals {
-		r, c := ri[rows[i]], ci[cols[i]]
-		if old := h.Cells[r][c]; !math.IsNaN(old) {
-			h.Cells[r][c] = old + vals[i]
-			h.Summed = true
-		} else {
-			h.Cells[r][c] = vals[i]
+}
+
+// BuildHeatWide makes the grid from a result in the wide form: one row label
+// per result row and one value per number column (cols are their names, in the
+// order of the query, which is kept). vals[i][j] is NaN when result row i has
+// no value in column j. A row label that comes twice gets the sum per column.
+func BuildHeatWide(rows, cols []string, vals [][]float64) (*Heat, error) {
+	if len(rows) != len(vals) {
+		return nil, fmt.Errorf("heatmap: %d rows, %d value rows", len(rows), len(vals))
+	}
+	if len(cols) == 0 {
+		return nil, fmt.Errorf("The result has no number columns besides the rows: the wide form makes a heatmap column of every number column.")
+	}
+	h := &Heat{Rows: distinct(rows), Cols: cols}
+	if len(h.Rows) == 0 {
+		return nil, fmt.Errorf("No rows with a value to show.")
+	}
+	if len(h.Cols) > MaxHeatCols {
+		return nil, fmt.Errorf("The result has %d number columns; at most %d fit in a heatmap. Leave some out in the query.", len(h.Cols), MaxHeatCols)
+	}
+	if len(h.Rows) > MaxHeatRows {
+		return nil, fmt.Errorf("The heatmap rows have %d different values; at most %d fit. Group the values in the query, or limit them.", len(h.Rows), MaxHeatRows)
+	}
+	ri := index(h.Rows)
+	h.emptyCells()
+	for i, row := range vals {
+		if len(row) != len(cols) {
+			return nil, fmt.Errorf("heatmap: row %d has %d values for %d columns", i+1, len(row), len(cols))
+		}
+		for c, v := range row {
+			if !math.IsNaN(v) {
+				h.add(ri[rows[i]], c, v)
+			}
 		}
 	}
+	h.finish()
+	if h.Filled == 0 {
+		return nil, fmt.Errorf("No rows with a value to show.")
+	}
+	return h, nil
+}
+
+// finish counts the cells with a value and finds the lowest and highest.
+func (h *Heat) finish() {
 	h.Min, h.Max = math.Inf(1), math.Inf(-1)
 	for _, row := range h.Cells {
 		for _, v := range row {
@@ -84,7 +139,6 @@ func BuildHeat(rows, cols []string, vals []float64) (*Heat, error) {
 			h.Max = math.Max(h.Max, v)
 		}
 	}
-	return h, nil
 }
 
 // distinct keeps the first appearance of every label; all-numeric labels are

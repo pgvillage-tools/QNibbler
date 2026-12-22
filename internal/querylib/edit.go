@@ -192,6 +192,7 @@ func (l *Library) Update(n *Node, newParent *Node, with Node) error {
 		n.SQL = with.SQL
 		n.GraphType = with.GraphType
 		n.LabCol, n.ValCol, n.ColCol = with.LabCol, with.ValCol, with.ColCol
+		n.HeatLayout = with.HeatLayout
 		n.Color = with.Color
 		n.Status, n.MinVersion, n.See = with.Status, with.MinVersion, with.See
 		n.Detail = with.Detail

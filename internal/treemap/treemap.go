@@ -2,7 +2,8 @@
 // the database with their sizes and dead rows; the tables are grouped per
 // schema and laid out as blocks whose area is their size ("squarified", so the
 // blocks are as square as possible). The colour of a block is its share of
-// dead rows, with the thresholds of the health report.
+// dead rows, with the thresholds of the health report, or the share of its
+// size taken by its indexes, with limits from the settings (see Colour).
 package treemap
 
 import (
@@ -68,6 +69,15 @@ func (t *Table) DeadPct() float64 {
 	return 100 * float64(t.Dead) / float64(t.Live+t.Dead)
 }
 
+// IndexPct is the share of the size taken by the indexes in %, or -1 for a
+// table without a size.
+func (t *Table) IndexPct() float64 {
+	if t.Total <= 0 {
+		return -1
+	}
+	return 100 * float64(t.Index) / float64(t.Total)
+}
+
 // Level is the colour class of a block.
 type Level int
 
@@ -96,6 +106,79 @@ func (t *Table) Level() Level {
 	}
 	return Crit
 }
+
+// Colour says what colours the blocks: the share of dead rows (the zero
+// value, fixed limits), or the share of the size taken by indexes, with the
+// limits of the settings.
+type Colour struct {
+	ByIndex    bool
+	Warn, Crit float64 // index share in %: orange from Warn, red from Crit
+	MinBytes   int64   // smaller tables are always green
+}
+
+// Default limits of the index share (File › Settings…).
+const (
+	DefaultIndexWarn  = 50
+	DefaultIndexCrit  = 75
+	DefaultIndexMinMB = 8
+)
+
+// IndexColour is colouring by index share with the default limits.
+func IndexColour() Colour {
+	return Colour{ByIndex: true, Warn: DefaultIndexWarn, Crit: DefaultIndexCrit, MinBytes: DefaultIndexMinMB << 20}
+}
+
+// LevelBy gives the colour class of a table for a colouring.
+func (t *Table) LevelBy(c Colour) Level {
+	if !c.ByIndex {
+		return t.Level()
+	}
+	p := t.IndexPct()
+	switch {
+	case p < 0:
+		return Unknown
+	case t.Total < c.MinBytes || p < c.Warn:
+		return Good
+	case p < c.Crit:
+		return Warn
+	}
+	return Crit
+}
+
+// Legend is the explanation of the colours: the title, then the text of
+// Good, Warn and Crit.
+func (c Colour) Legend() (title string, good, warn, crit string) {
+	if !c.ByIndex {
+		return "Dead rows:", "under 10 %", "10–20 %", "20 % or more"
+	}
+	good = fmt.Sprintf("under %s", pct(c.Warn))
+	if c.MinBytes > 0 {
+		good += ", or smaller than " + mb(c.MinBytes)
+	}
+	return "Index share:", good, fmt.Sprintf("%s–%s", trimPct(c.Warn), pct(c.Crit)), pct(c.Crit) + " or more"
+}
+
+// redWords is what n red tables have, for the summary above the map.
+func (c Colour) redWords(n int) string {
+	if !c.ByIndex {
+		return "20 % or more dead rows"
+	}
+	if n == 1 {
+		return pct(c.Crit) + " or more of its size in indexes"
+	}
+	return pct(c.Crit) + " or more of their size in indexes"
+}
+
+// mb is a size in whole MB when it is one (8 MB), else as Size.
+func mb(b int64) string {
+	if b%(1<<20) == 0 {
+		return fmt.Sprintf("%d MB", b>>20)
+	}
+	return Size(b)
+}
+
+func pct(f float64) string     { return trimPct(f) + " %" }
+func trimPct(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 // Parse reads the result of SQL.
 func Parse(res *resultset.Result) ([]*Table, error) {
@@ -141,6 +224,7 @@ type Block struct {
 	Count int    // the number of tables in an "other" block
 	Bytes int64
 	Rect  Rect
+	By    Colour // what colours the block
 }
 
 // Label is the text in a block.
@@ -156,7 +240,7 @@ func (b *Block) Level() Level {
 	if b.Table == nil {
 		return Other
 	}
-	return b.Table.Level()
+	return b.Table.LevelBy(b.By)
 }
 
 // Group is a schema with its blocks.
@@ -174,6 +258,19 @@ type Map struct {
 	Bytes  int64 // all tables shown, the smaller ones included
 	Tables int   // tables with a size
 	Empty  int   // tables of 0 bytes: not on the map
+	By     Colour
+}
+
+// BuildBy is Build with a colouring.
+func BuildBy(tables []*Table, top int, schema string, c Colour) *Map {
+	m := Build(tables, top, schema)
+	m.By = c
+	for _, g := range m.Groups {
+		for _, b := range g.Blocks {
+			b.By = c
+		}
+	}
+	return m
 }
 
 // Build groups the tables per schema, keeps the top largest tables (in the
@@ -422,8 +519,11 @@ func (b *Block) Info() string {
 	parts := []string{
 		t.FullName(),
 		fmt.Sprintf("%s (table %s, indexes %s, TOAST %s)", Size(t.Total), Size(t.Heap), Size(t.Index), Size(t.Toast())),
-		Rows(t.Live) + " rows",
 	}
+	if b.By.ByIndex {
+		parts = append(parts, fmt.Sprintf("indexes %.1f %% of the size", t.IndexPct()))
+	}
+	parts = append(parts, Rows(t.Live)+" rows")
 	if p := t.DeadPct(); p >= 0 {
 		parts = append(parts, fmt.Sprintf("%s dead (%.1f %%)", Rows(t.Dead), p))
 	} else {
@@ -457,9 +557,9 @@ func (m *Map) Summary(schema string) string {
 	}
 	switch {
 	case n == 1:
-		s += " · 1 table with 20 % or more dead rows"
+		s += " · 1 table with " + m.By.redWords(1)
 	case n > 1:
-		s += fmt.Sprintf(" · %d tables with 20 %% or more dead rows", n)
+		s += fmt.Sprintf(" · %d tables with %s", n, m.By.redWords(n))
 	}
 	if m.Empty > 0 {
 		s += fmt.Sprintf(" · %d empty not shown", m.Empty)
@@ -487,8 +587,12 @@ func (s Schema) Choice() string {
 	return out
 }
 
-// Schemas lists the schemas of the tables, largest first.
-func Schemas(tables []*Table) []Schema {
+// Schemas lists the schemas of the tables, largest first, counting the
+// orange and red tables by dead rows.
+func Schemas(tables []*Table) []Schema { return SchemasBy(tables, Colour{}) }
+
+// SchemasBy lists the schemas, counting the orange and red tables of a colouring.
+func SchemasBy(tables []*Table, c Colour) []Schema {
 	idx := map[string]int{}
 	var out []Schema
 	for _, t := range tables {
@@ -501,7 +605,7 @@ func Schemas(tables []*Table) []Schema {
 		s := &out[i]
 		s.Bytes += t.Total
 		s.Tables++
-		switch t.Level() {
+		switch t.LevelBy(c) {
 		case Warn:
 			s.Warn++
 		case Crit:
@@ -532,10 +636,15 @@ func (t *Table) Fields() []Field {
 	if p := t.DeadPct(); p >= 0 {
 		dead = fmt.Sprintf("%s (%.1f %%)", Rows(t.Dead), p)
 	}
+	index := "no size"
+	if p := t.IndexPct(); p >= 0 {
+		index = fmt.Sprintf("%.1f %% of the size", p)
+	}
 	return []Field{
 		{"Size", fmt.Sprintf("%s: table %s, indexes %s, TOAST %s", Size(t.Total), Size(t.Heap), Size(t.Index), Size(t.Toast()))},
 		{"Rows", Rows(t.Live)},
 		{"Dead rows", dead},
+		{"Index share", index},
 		{"Changed since analyze", Rows(t.Changed) + " rows"},
 		{"Last vacuum", when(t.ManualVacuum, t.Vacuums)},
 		{"Last autovacuum", when(t.AutoVacuum, t.AutoVacuums)},

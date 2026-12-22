@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -131,6 +132,56 @@ var _ = Describe("QNReporter", func() {
 		Expect(stderr.String()).To(ContainSubstring("missing.qnr"))
 	})
 
+	It("writes a summary for a monitoring system, with the findings worst first", func() {
+		file := filepath.Join(dir, "{host}-summary.json")
+		code := runWith("--report", "Quick check", "--host", "db1", "--db", "sales",
+			"--out", filepath.Join(dir, "q.html"), "--summary", file)
+		Expect(code).To(Equal(exitCritical))
+		data, err := os.ReadFile(filepath.Join(dir, "db1-summary.json"))
+		Expect(err).NotTo(HaveOccurred())
+		var sum summaryFile
+		Expect(json.Unmarshal(data, &sum)).To(Succeed())
+		Expect(sum.Report).To(Equal("Quick check"))
+		Expect([]string{sum.Host, sum.DB, sum.Overall}).To(Equal([]string{"db1", "sales", "critical"}))
+		Expect(sum.ExitCode).To(Equal(exitCritical))
+		Expect(sum.Counts.Critical).To(Equal(1))
+		Expect(sum.HTML).To(Equal(filepath.Join(dir, "q.html")))
+		Expect(sum.Findings).NotTo(BeEmpty())
+		Expect(sum.Findings[0].Status).To(Equal("critical"))
+		Expect(sum.Findings[0].Check).To(ContainSubstring("Cache hit ratio"))
+		Expect(sum.Error).To(BeEmpty())
+		Expect(stdout.String()).To(HavePrefix("Quick check – db1/sales:"), "the line on the screen as always")
+	})
+
+	It("writes the summary to the standard output with -, the line then on the standard error", func() {
+		code := runWith("--report", "Quick check", "--host", "db1", "--db", "sales",
+			"--out", filepath.Join(dir, "q.html"), "--summary", "-")
+		Expect(code).To(Equal(exitCritical))
+		var sum summaryFile
+		Expect(json.Unmarshal(stdout.Bytes(), &sum)).To(Succeed(), "only JSON on the standard output")
+		Expect(sum.ExitCode).To(Equal(exitCritical))
+		Expect(stderr.String()).To(HavePrefix("Quick check – db1/sales:"))
+	})
+
+	It("writes the summary also when there is no report, with the error", func() {
+		failing := func(context.Context, pg.Params) (session, error) {
+			return nil, errors.New("password authentication failed")
+		}
+		file := filepath.Join(dir, "s.json")
+		Expect(run([]string{"--report", "Quick check", "--host", "db1", "--db", "sales", "--summary", file,
+			"--out", filepath.Join(dir, "x.html")}, stdout, stderr, failing)).To(Equal(exitNoReport))
+		data, err := os.ReadFile(file)
+		Expect(err).NotTo(HaveOccurred())
+		var sum summaryFile
+		Expect(json.Unmarshal(data, &sum)).To(Succeed())
+		Expect(sum.ExitCode).To(Equal(exitNoReport))
+		Expect(sum.Error).To(ContainSubstring("password authentication failed"))
+		Expect(sum.HTML).To(BeEmpty())
+		Expect(sum.Counts).To(BeNil())
+		Expect(sum.Findings).To(BeEmpty())
+		Expect(string(data)).To(ContainSubstring(`"findings": []`))
+	})
+
 	DescribeTable("refuses wrong options",
 		func(want string, args []string) {
 			Expect(runWith(args...)).To(Equal(exitNoReport))
@@ -140,6 +191,7 @@ var _ = Describe("QNReporter", func() {
 		Entry("both", "not both", []string{"--file", "a.qnr", "--report", "Quick check"}),
 		Entry("a loose word", `unexpected "Quick"`, []string{"--report", "Health", "Quick"}),
 		Entry("an unknown option", "flag provided but not defined: -password", []string{"--password", "secret"}),
+		Entry("a summary with --list", "--summary is for a run", []string{"--summary", "s.json", "--list", "Quick check"}),
 		Entry("a wrong sslmode", `--sslmode "maybe"`, []string{"--report", "Quick check", "--sslmode", "maybe"}),
 	)
 

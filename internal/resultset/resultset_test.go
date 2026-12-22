@@ -2,6 +2,7 @@ package resultset
 
 import (
 	"bytes"
+	"math"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -105,5 +106,26 @@ var _ = Describe("Sorting", func() {
 		Expect(r.Cell(2, 0)).To(Equal("A"))
 		Expect(r.IsNull(3, 0)).To(BeTrue())
 		Expect(r.Cell(3, 1)).To(Equal("100"))
+	})
+})
+
+var _ = Describe("A result in the wide form for a heatmap", func() {
+	It("takes the rows from the label column and every number column, in the order of the query", func() {
+		r := &Result{Columns: []string{"database", "active", "note", "idle", "idle_in_tx"}}
+		r.AddRow([]*string{sp("duo"), sp("3"), sp("x"), sp("10"), nil})
+		r.AddRow([]*string{nil, sp("1"), sp("y"), sp("0"), sp("2")})
+		rows, cols, vals := r.WideHeat(0)
+		Expect(rows).To(Equal([]string{"duo", "(null)"}))
+		Expect(cols).To(Equal([]string{"active", "idle", "idle_in_tx"}), "the text column note is left out")
+		Expect(vals[0][:2]).To(Equal([]float64{3, 10}))
+		Expect(math.IsNaN(vals[0][2])).To(BeTrue(), "a NULL has no value")
+		Expect(vals[1]).To(Equal([]float64{1, 0, 2}))
+	})
+
+	It("gives nothing for a label column the result does not have", func() {
+		rows, cols, vals := sample().WideHeat(5)
+		Expect(rows).To(BeNil())
+		Expect(cols).To(BeNil())
+		Expect(vals).To(BeNil())
 	})
 })

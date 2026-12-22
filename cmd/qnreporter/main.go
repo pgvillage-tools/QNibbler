@@ -14,11 +14,16 @@
 // Exit code: 0 all is well (or only information), 1 warnings or failed checks,
 // 2 critical, 3 no report (wrong options, no connection, file not written).
 //
+// --summary FILE (or - for the standard output) also writes the result as
+// JSON for a monitoring system: the counts, the overall status, the exit code
+// and every finding; also when there is no report (exit 3), with the error.
+//
 // A pure Go program (no window, no C): one file that runs on any server.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,7 +57,7 @@ func main() {
 
 // options are the command line.
 type options struct {
-	file, report, out             string
+	file, report, out, summary    string
 	host, port, db, user, sslmode string
 	timeout                       int
 	list, version                 bool
@@ -73,6 +78,9 @@ Connection (as psql; empty: PGHOST, PGPORT, PGDATABASE, PGUSER, PGSSLMODE, PGSER
 Output:
   --out FILE        the HTML report; {host} {db} {date} {time} {report} are filled in
                     (default {report}-{host}-{db}-{date}.html)
+  --summary FILE    also the result as JSON (counts, findings, exit code), also when
+                    there is no report; - is the standard output (the line on the
+                    screen then goes to the standard error); placeholders as --out
   --timeout SEC     statement timeout per query (default 120)
 Other:
   --list            show the chapters and queries of the report, run nothing
@@ -99,6 +107,7 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.file, "file", "", "")
 	fs.StringVar(&o.report, "report", "", "")
 	fs.StringVar(&o.out, "out", "", "")
+	fs.StringVar(&o.summary, "summary", "", "")
 	fs.StringVar(&o.host, "host", "", "")
 	fs.StringVar(&o.port, "port", "", "")
 	fs.StringVar(&o.db, "db", "", "")
@@ -132,6 +141,8 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		return nil, fmt.Errorf("say which report: --file FILE.qnr or --report NAME (see --help)")
 	case o.file != "" && o.report != "":
 		return nil, fmt.Errorf("give --file or --report, not both")
+	case o.list && o.summary != "":
+		return nil, fmt.Errorf("--summary is for a run, not with --list")
 	case o.timeout < 0:
 		return nil, fmt.Errorf("--timeout must be 0 (none) or more seconds")
 	}
@@ -260,26 +271,143 @@ func summary(r *report.Report, where, path string) string {
 	return fmt.Sprintf("%s – %s: %s → %s", r.Title, where, counts, path)
 }
 
-func run(args []string, stdout, stderr io.Writer, open connector) int {
-	fail := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "QNReporter: "+format+"\n", a...)
-		return exitNoReport
+// summaryFile is what --summary writes.
+type summaryFile struct {
+	Report    string         `json:"report"`
+	Host      string         `json:"host,omitempty"`
+	DB        string         `json:"db,omitempty"`
+	Generated string         `json:"generated"`
+	Overall   string         `json:"overall,omitempty"` // ok, info, warning, failed or critical
+	ExitCode  int            `json:"exit_code"`
+	Counts    *summaryCounts `json:"counts,omitempty"`
+	Findings  []finding      `json:"findings"`
+	HTML      string         `json:"html,omitempty"`
+	Error     string         `json:"error,omitempty"`
+}
+
+type summaryCounts struct {
+	Critical int `json:"critical"`
+	Warning  int `json:"warning"`
+	Failed   int `json:"failed"`
+	OK       int `json:"ok"`
+	Info     int `json:"info"`
+	Skipped  int `json:"skipped"`
+}
+
+// finding is a check with a warning, a failure or a critical status.
+type finding struct {
+	Chapter string `json:"chapter"`
+	Check   string `json:"check"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// statusWord is a status in the summary file.
+func statusWord(s report.Status) string {
+	switch s {
+	case report.Crit:
+		return "critical"
+	case report.Warn:
+		return "warning"
+	case report.Error:
+		return "failed"
+	case report.OK:
+		return "ok"
 	}
+	return "info" // also skipped checks: they decide nothing
+}
+
+// fill puts the result of a report in the summary, worst findings first.
+func (f *summaryFile) fill(r *report.Report) {
+	f.Overall = statusWord(r.Overall())
+	f.Counts = &summaryCounts{Critical: r.Count(report.Crit), Warning: r.Count(report.Warn), Failed: r.Count(report.Error),
+		OK: r.Count(report.OK), Info: r.Count(report.Info), Skipped: r.Count(report.Skipped)}
+	for _, s := range []report.Status{report.Crit, report.Error, report.Warn} {
+		for _, g := range r.Groups {
+			for _, c := range g.Checks {
+				if c.Status != s {
+					continue
+				}
+				why := c.Reason
+				if why == "" {
+					why = c.Err
+				}
+				f.Findings = append(f.Findings, finding{Chapter: g.Group.Title, Check: c.Check.Title, Status: statusWord(s), Reason: why})
+			}
+		}
+	}
+}
+
+// write writes the summary to path, or to stdout for -.
+func (f *summaryFile) write(path string, stdout io.Writer) error {
+	if f.Findings == nil {
+		f.Findings = []finding{}
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if path == "-" {
+		_, err = stdout.Write(data)
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+func run(args []string, stdout, stderr io.Writer, open connector) int {
 	o, err := parse(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	}
 	if err != nil {
-		return fail("%v", err)
+		fmt.Fprintf(stderr, "QNReporter: %v\n", err)
+		return exitNoReport
 	}
 	if o.version {
 		fmt.Fprintf(stdout, "QNReporter %s\n", version)
 		return exitOK
 	}
+	sum := &summaryFile{Report: o.report, Generated: time.Now().Format(time.RFC3339)}
+	if o.file != "" {
+		sum.Report = o.file
+	}
+	code := runReport(o, stdout, stderr, open, sum)
+	if o.summary != "" && !o.list {
+		sum.ExitCode = code
+		path := o.summary
+		if path != "-" {
+			now, _ := time.Parse(time.RFC3339, sum.Generated)
+			host, db := sum.Host, sum.DB
+			if host == "" { // no connection made: as asked
+				host, db = o.host, o.db
+			}
+			path = outName(path, sum.Report, pg.Params{Host: host, Database: db}, now)
+		}
+		if err := sum.write(path, stdout); err != nil {
+			fmt.Fprintf(stderr, "QNReporter: writing the summary: %v\n", err)
+			return exitNoReport
+		}
+	}
+	return code
+}
+
+// runReport runs the report of o and fills in sum.
+func runReport(o *options, stdout, stderr io.Writer, open connector, sum *summaryFile) int {
+	fail := func(format string, a ...any) int {
+		sum.Error = fmt.Sprintf(format, a...)
+		fmt.Fprintf(stderr, "QNReporter: %s\n", sum.Error)
+		return exitNoReport
+	}
+	screen := stdout
+	if o.summary == "-" {
+		screen = stderr // the standard output is the JSON
+	}
 	sp, look, err := load(o)
 	if err != nil {
 		return fail("%v", err)
 	}
+	sum.Report = sp.Title
 	if o.list {
 		fmt.Fprint(stdout, listing(sp, look))
 		return exitOK
@@ -291,7 +419,12 @@ func run(args []string, stdout, stderr io.Writer, open connector) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	now := time.Now()
+	where := resolved.Host
+	if where == "" || strings.HasPrefix(where, "/") {
+		where = "local"
+	}
+	sum.Host, sum.DB = where, resolved.Database
+	now, _ := time.Parse(time.RFC3339, sum.Generated)
 	path := outName(o.out, sp.Title, resolved, now)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -312,10 +445,8 @@ func run(args []string, stdout, stderr io.Writer, open connector) int {
 	if err := report.WriteFile(path, rep); err != nil {
 		return fail("writing the report: %v", err)
 	}
-	where := resolved.Host
-	if where == "" || strings.HasPrefix(where, "/") {
-		where = "local"
-	}
-	fmt.Fprintln(stdout, summary(rep, where+"/"+resolved.Database, path))
+	sum.fill(rep)
+	sum.HTML = path
+	fmt.Fprintln(screen, summary(rep, where+"/"+resolved.Database, path))
 	return exitCode(rep)
 }

@@ -54,7 +54,11 @@ type Node struct {
 	ValCol      int    `json:"valcol,omitempty"`
 	LabCol      int    `json:"labelcol,omitempty"`
 	ColCol      int    `json:"colcol,omitempty"` // heatmap: the column of the heatmap columns (LabCol gives its rows)
-	Color       string `json:"color,omitempty"`  // bar, line, heatmap: a palette colour name; empty is blue
+	// HeatLayout "wide": the result already is the grid; LabCol gives the
+	// rows and every number column is a heatmap column (ColCol and ValCol
+	// are not used). Empty: the long form (rows, columns, value).
+	HeatLayout string `json:"heat_layout,omitempty"`
+	Color      string `json:"color,omitempty"` // bar, line, heatmap: a palette colour name; empty is blue
 	// Status is the traffic light of the result (warn / critical); reports,
 	// the Advisor and the main window use it.
 	Status *status.Rule `json:"status,omitempty"`
@@ -94,6 +98,7 @@ func (n *Node) MarshalJSON() ([]byte, error) {
 		LabCol      int          `json:"labelcol,omitempty"`
 		ValCol      int          `json:"valcol,omitempty"`
 		ColCol      int          `json:"colcol,omitempty"`
+		HeatLayout  string       `json:"heat_layout,omitempty"`
 		Color       string       `json:"color,omitempty"`
 		Status      *status.Rule `json:"status,omitempty"`
 		MinVersion  int          `json:"min_version,omitempty"`
@@ -105,6 +110,9 @@ func (n *Node) MarshalJSON() ([]byte, error) {
 	p := plain{Name: n.Name, QueryID: n.QueryID, Type: n.Type, Description: strings.TrimSpace(n.Description),
 		GraphType: n.GraphType, LabCol: n.LabCol, ValCol: n.ValCol, ColCol: n.ColCol, Color: n.Color,
 		Status: n.Status, MinVersion: n.MinVersion, See: n.See, SQL: n.SQL, Detail: n.Detail}
+	if n.WideHeat() {
+		p.HeatLayout = HeatWide // written only for a heatmap, and always as "wide"
+	}
 	if n.Children != nil {
 		p.Children = &n.Children
 	}
@@ -144,6 +152,14 @@ func (n *Node) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
+
+// WideHeat reports whether the query's chart is a heatmap in the wide form.
+func (n *Node) WideHeat() bool {
+	return n.Graph() == "heatmap" && strings.EqualFold(strings.TrimSpace(n.HeatLayout), HeatWide)
+}
+
+// HeatWide is the HeatLayout of the wide form.
+const HeatWide = "wide"
 
 // Graph is the normalised chart type: "", "pie", "bar", "line" or "heatmap".
 func (n *Node) Graph() string {

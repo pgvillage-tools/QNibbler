@@ -25,14 +25,16 @@ import (
 // names follow the SQL (see describeColumns).
 type chartCols struct {
 	graph, lab, col, val *widget.Select
+	layout               *widget.Select    // heatmap: Long or Wide
 	color                *widget.Select    // bar, line, heatmap: the palette colour
 	swatch               *canvas.Rectangle // the chosen colour
 	labTxt, colTxt       *widget.Label     // "labels from"/"rows from", "columns from"
+	valTxt               *widget.Label     // "values from" (hidden for a wide heatmap)
 	names                []string          // nil: not known
 	kinds                []resultset.Kind
 }
 
-func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, colCol, valCol int, colorName string) *chartCols {
+func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, colCol, valCol int, colorName, layout string) *chartCols {
 	c := &chartCols{names: names, kinds: kinds}
 	c.swatch = newSwatch()
 	c.color = widget.NewSelect(colorChoices(), func(s string) {
@@ -45,6 +47,13 @@ func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, 
 	c.val = widget.NewSelect(columnOptions(names, valCol), nil)
 	c.labTxt = widget.NewLabel("labels from")
 	c.colTxt = widget.NewLabel("columns from")
+	c.valTxt = widget.NewLabel("values from")
+	c.layout = widget.NewSelect([]string{layoutLong, layoutWide}, nil)
+	if layout == layoutWide {
+		c.layout.SetSelected(layoutWide)
+	} else {
+		c.layout.SetSelected(layoutLong)
+	}
 	c.graph = widget.NewSelect([]string{"none", "bar", "line", "pie", "heatmap"}, nil)
 	if graph == "" {
 		graph = "none"
@@ -61,12 +70,13 @@ func newChartCols(names []string, kinds []resultset.Kind, graph string, labCol, 
 	}
 	c.showCol(graph)
 	c.graph.OnChanged = c.onGraph
+	c.layout.OnChanged = func(string) { c.showCol(c.graph.Selected) }
 	return c
 }
 
 // row is the Chart row of the form.
 func (c *chartCols) row() fyne.CanvasObject {
-	return container.NewHBox(c.graph, c.labTxt, c.lab, c.colTxt, c.col, widget.NewLabel("values from"), c.val,
+	return container.NewHBox(c.graph, c.layout, c.labTxt, c.lab, c.colTxt, c.col, c.valTxt, c.val,
 		container.NewCenter(c.swatch), c.color)
 }
 
@@ -79,14 +89,29 @@ func (c *chartCols) showCol(graph string) {
 		c.color.Hide()
 		c.swatch.Hide()
 	}
-	if graph == "heatmap" {
+	switch {
+	case graph == "heatmap" && c.layout.Selected == layoutWide:
+		// wide: rows from one column, every number column is a column
+		c.layout.Show()
+		c.labTxt.SetText("rows from")
+		c.colTxt.Hide()
+		c.col.Hide()
+		c.valTxt.Hide()
+		c.val.Hide()
+	case graph == "heatmap":
+		c.layout.Show()
 		c.labTxt.SetText("rows from")
 		c.colTxt.Show()
 		c.col.Show()
-	} else {
+		c.valTxt.Show()
+		c.val.Show()
+	default:
+		c.layout.Hide()
 		c.labTxt.SetText("labels from")
 		c.colTxt.Hide()
 		c.col.Hide()
+		c.valTxt.Show()
+		c.val.Show()
 	}
 }
 
@@ -165,12 +190,17 @@ func (c *chartCols) chosenColor() string {
 	return colorToStore(c.color.Selected)
 }
 
-// chosen: the selected columns (0 when none); col is 0 unless it is a heatmap.
+// chosen: the selected columns (0 when none); col is 0 unless it is a heatmap
+// in the long form, and a wide heatmap has only its rows column.
 func (c *chartCols) chosen() (label, col, value int) {
+	label = max(c.lab.SelectedIndex(), 0)
+	if c.graph.Selected == "heatmap" && c.layout.Selected == layoutWide {
+		return label, 0, 0
+	}
 	if c.graph.Selected == "heatmap" {
 		col = max(c.col.SelectedIndex(), 0)
 	}
-	return max(c.lab.SelectedIndex(), 0), col, max(c.val.SelectedIndex(), 0)
+	return label, col, max(c.val.SelectedIndex(), 0)
 }
 
 // setColumns updates the dropdowns for new column names, keeping the choice.

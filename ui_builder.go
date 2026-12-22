@@ -58,7 +58,7 @@ type reportBuilder struct {
 	newBtn, dupBtn, renBtn, delBtn *widget.Button
 	chapBtn, addBtn, remBtn        *widget.Button
 	upBtn, downBtn, saveBtn        *widget.Button
-	exportBtn                      *widget.Button
+	exportBtn, importBtn           *widget.Button
 }
 
 func (u *appUI) openReportBuilder() {
@@ -187,7 +187,8 @@ func (b *reportBuilder) build() fyne.CanvasObject {
 	runBtn := widget.NewButtonWithIcon("Run report…", theme.MediaPlayIcon(), b.run)
 	runBtn.Importance = widget.HighImportance
 	b.exportBtn = widget.NewButtonWithIcon("Export…", theme.UploadIcon(), b.export)
-	bottom := container.NewBorder(nil, nil, nil, container.NewHBox(b.exportBtn, b.saveBtn, runBtn), b.status)
+	b.importBtn = widget.NewButtonWithIcon("Import…", theme.DownloadIcon(), b.importFile)
+	bottom := container.NewBorder(nil, nil, nil, container.NewHBox(b.importBtn, b.exportBtn, b.saveBtn, runBtn), b.status)
 
 	inner := container.NewHSplit(middle, container.NewPadded(b.props))
 	inner.Offset = 0.45
@@ -639,70 +640,6 @@ func (b *reportBuilder) move(delta int) {
 	b.selectTree(b.sel)
 }
 
-// pickItem is a query in the Add queries list.
-type pickItem struct {
-	node  *querylib.Node
-	path  string
-	param bool // needs a master row: cannot run in a report
-	inUse bool // already in this report
-}
-
-// pickItems lists the queries of your library, then the built-in ones.
-func (b *reportBuilder) pickItems() []pickItem {
-	var out []pickItem
-	seen := map[int]bool{}
-	add := func(prefix string, l *querylib.Library) {
-		if l == nil {
-			return
-		}
-		var walk func(ids []string)
-		walk = func(ids []string) {
-			for _, id := range ids {
-				n := l.Get(id)
-				if n.IsFolder() {
-					walk(l.ChildIDs(id))
-					continue
-				}
-				if n.QueryID == 0 || seen[n.QueryID] {
-					continue
-				}
-				seen[n.QueryID] = true
-				_, used := b.cur.Uses(n.QueryID)
-				out = append(out, pickItem{node: n, path: prefix + l.Path(n), param: len(params.Names(n.SQL)) > 0, inUse: used})
-			}
-		}
-		walk(l.ChildIDs(""))
-	}
-	add("", b.u.lib)
-	if b.u.showBuiltin() {
-		add("Built-in / ", b.u.builtin)
-	}
-	return out
-}
-
-// filterPicks keeps the items whose path has every word of the search.
-func filterPicks(items []pickItem, search string) []pickItem {
-	words := strings.Fields(strings.ToLower(search))
-	if len(words) == 0 {
-		return items
-	}
-	var out []pickItem
-	for _, it := range items {
-		p := strings.ToLower(it.path + " " + it.node.Description)
-		ok := true
-		for _, w := range words {
-			if !strings.Contains(p, w) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
 func (b *reportBuilder) addQueries() {
 	if b.cur == nil || b.cur.Builtin {
 		return
@@ -711,66 +648,19 @@ func (b *reportBuilder) addQueries() {
 		b.showErr(err)
 		return
 	}
-	all := b.pickItems()
-	shown := all
-	chosen := map[*querylib.Node]bool{}
-	var order []*querylib.Node
-	count := widget.NewLabel("Tick the queries to add.")
-	list := widget.NewList(
-		func() int { return len(shown) },
-		func() fyne.CanvasObject { return widget.NewCheck("query", nil) },
-		func(i widget.ListItemID, o fyne.CanvasObject) {
-			c := o.(*widget.Check)
-			it := shown[i]
-			c.OnChanged = nil
-			text := it.path
-			switch {
-			case it.param:
-				text += "  (needs a master row: cannot run in a report)"
-			case it.inUse:
-				text += "  (already in this report)"
-			}
-			c.Text = text
-			c.SetChecked(chosen[it.node])
-			if it.param {
-				c.Disable()
-			} else {
-				c.Enable()
-			}
-			c.OnChanged = func(on bool) {
-				if on == chosen[it.node] {
-					return
-				}
-				chosen[it.node] = on
-				if on {
-					order = append(order, it.node)
-				}
-				n := 0
-				for _, v := range chosen {
-					if v {
-						n++
-					}
-				}
-				count.SetText(fmt.Sprintf("%d chosen", n))
-			}
-			c.Refresh()
-		})
-	search := widget.NewEntry()
-	search.SetPlaceHolder("Search: words of the name, folder or description")
-	search.OnChanged = func(s string) {
-		shown = filterPicks(all, s)
-		list.Refresh()
+	var builtin *querylib.Library
+	if b.u.showBuiltin() {
+		builtin = b.u.builtin
 	}
-	content := container.NewBorder(search, count, nil, nil, list)
+	t := newPickTree(builtin, b.u.lib, func(id int) bool { _, used := b.cur.Uses(id); return used })
+	content, search := pickerWidget(t)
 	d := dialog.NewCustomConfirm("Add queries", "Add", "Cancel", content, func(ok bool) {
 		if !ok {
 			return
 		}
 		var add []*report.Entry
-		for _, n := range order {
-			if chosen[n] {
-				add = append(add, &report.Entry{Query: n.QueryID})
-			}
+		for _, n := range t.chosen() {
+			add = append(add, &report.Entry{Query: n.QueryID})
 		}
 		if len(add) == 0 {
 			return
@@ -792,7 +682,7 @@ func (b *reportBuilder) addQueries() {
 		c.Queries = append(qs, c.Queries[at:]...)
 		b.saveNow()
 		b.selectTree(entryID(ch, at+len(add)-1))
-		b.status.SetText("Added " + countWord(len(add), "query", "queries") + " to " + c.Title)
+		b.status.SetText(addedText(len(add), t.skipped(), c.Title))
 	}, b.w)
 	d.Resize(fyne.NewSize(760, 600))
 	d.Show()
@@ -1080,6 +970,15 @@ func (b *reportBuilder) run() {
 	}
 	b.u.w.RequestFocus()
 	b.u.showReportDialog()
+}
+
+// addedText is the status line after Add queries….
+func addedText(added, skipped int, chapter string) string {
+	s := "Added " + countWord(added, "query", "queries") + " to " + chapter
+	if skipped > 0 {
+		s += " · skipped " + countWord(skipped, "query that needs", "queries that need") + " a master row"
+	}
+	return s
 }
 
 // countWord: "1 query", "3 queries".

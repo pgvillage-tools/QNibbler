@@ -3,6 +3,62 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
+## 2.15.0 – 2026-12-22
+
+**Charts**
+
+- A heatmap in the **wide form** (TODO 3): a result that already is the grid, one column
+  per value across (as `crosstab()` or `count(*) filter (where …) as …` give it), is shown
+  as a heatmap without rewriting the query. In the Chart tab and the edit dialog a heatmap
+  has *Long* (rows, columns, value) or *Wide*: only the column for the rows is picked,
+  every number column becomes a heatmap column in the order of the SQL, text columns are
+  left out. The legend, pointing at a cell and empty cells work as for the long form, also
+  in reports and in a `.qnr` file. In the query file `"heat_layout": "wide"`; older files
+  stay long.
+- New built-in demo query *Sessions per database and state* (QNibbler demo), a wide
+  heatmap of client sessions per database and state.
+- The demo *Random week, one column per day* is now a heatmap in the wide form, next to
+  *Random week as a heatmap* in the long form: the same week, both forms.
+
+**Storage**
+
+- **Colour by index share** (TODO 2): *Colour by* in the Storage window colours the
+  tables by dead rows (as before) or by the share of their size taken by indexes. Orange
+  from 50 %, red from 75 %; tables under 8 MB stay green, so small tables with a few
+  indexes do not light up. The legend shows the limits, the schema selector counts the
+  orange and red tables of the colouring, the line under the mouse and the information
+  panel of a table give the share.
+- *File › Settings…* has a Storage part: the colouring the window opens with (default dead
+  rows) and the limits of the index share, checked on saving (1–99 %, warning below
+  critical, size 0 MB or more). The limits of dead rows stay fixed (10 % and 20 %, from
+  1,000 dead rows), as in the health report.
+
+**Reports**
+
+- **Import…** in the Report builder (TODO 4), a convenience next to Export for
+  QNReporter: a `.qnr` file becomes a report here (" (2)" when the title exists), its
+  queries copied with new numbers into a folder named after the report, *Imported ·
+  <title>*. Keep, move or delete them as you like. A summary says what came in.
+- **QNReporter `--summary FILE`** (`-` for the standard output): the result as JSON for a
+  monitoring system: report, host, database, time, overall status, exit code, counts
+  (critical, warning, failed, ok, info, skipped), the findings worst first and the path
+  of the HTML. Also written when there is no report (exit 3), with the error. With `-`
+  the line on the screen goes to the standard error.
+
+**Report builder**
+
+- **Add queries… as a tree** (TODO 1): the built-in queries and yours as in the main
+  window, folders closed. Clicking a name opens a folder; only the box ticks. Ticking a
+  folder adds all its queries, subfolders included, except the greyed ones that need a
+  master row; a partly ticked folder says "(3 of 5)". The search shows the matching
+  queries and opens their folders, and ticks stay. *Select none*. The queries are added
+  in the order of the tree, and the status line says what was added and what skipped.
+- The summary of an import wraps as one paragraph (it had line breaks of its own).
+
+**Sample report**
+
+- Made by 2.15.0, from a fresh test database.
+
 ## 2.14.0 – 2026-12-21
 
 **Reports**

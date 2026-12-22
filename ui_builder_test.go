@@ -31,17 +31,6 @@ var _ = Describe("The Report builder", func() {
 		Expect(entryLabel(&report.Entry{Query: 1}, &querylib.Node{Name: "Detail", SQL: "select {x}"})).To(ContainSubstring("cannot run"))
 	})
 
-	It("searches the queries to add on every word, in any order", func() {
-		items := []pickItem{
-			{node: &querylib.Node{Name: "Blocked sessions"}, path: "Built-in / Activity / Blocked sessions"},
-			{node: &querylib.Node{Name: "Dead rows", Description: "vacuum lagging"}, path: "Mine / Dead rows"},
-		}
-		Expect(filterPicks(items, "")).To(HaveLen(2))
-		Expect(filterPicks(items, "sessions ACTIVITY")).To(HaveLen(1))
-		Expect(filterPicks(items, "vacuum")[0].path).To(Equal("Mine / Dead rows"), "the description counts")
-		Expect(filterPicks(items, "vacuum activity")).To(BeEmpty())
-	})
-
 	It("counts queries in words", func() {
 		Expect(countWord(1, "query", "queries")).To(Equal("1 query"))
 		Expect(countWord(3, "query", "queries")).To(Equal("3 queries"))
@@ -153,5 +142,107 @@ var _ = Describe("Exporting a report for QNReporter", func() {
 			{Chapter: "B", Title: "Gone", Why: "no longer in the library"}})).
 			To(Equal("\n• A / Detail: needs {name} parameters\n• B / Gone: no longer in the library"))
 		Expect(leftText(nil)).To(BeEmpty())
+	})
+})
+
+var _ = Describe("Importing a report file", func() {
+	It("says where it came from, the new title and where the copies are", func() {
+		b := &report.Bundle{Generator: "QNibbler 2.15.0", Exported: "2026-12-21T15:30:00+01:00",
+			Report: &report.Spec{Title: "Weekly"}}
+		im := &report.Imported{Queries: 3, Folder: &querylib.Node{Name: "Imported · Weekly"},
+			Report: &report.Spec{Title: "Weekly (2)", Chapters: []*report.Chapter{{Title: "A", Queries: []*report.Entry{{Query: 1}, {Query: 2}}}}}}
+		text := importText(b, im, "/tmp/weekly.qnr")
+		Expect(text).To(HavePrefix("From /tmp/weekly.qnr, made by QNibbler 2.15.0 on 2026-12-21 15:30."))
+		Expect(text).To(ContainSubstring("Report: Weekly (2), 1 chapter, 2 entries."))
+		Expect(text).To(ContainSubstring(`("Weekly" already exists, so it got a new title.)`))
+		Expect(text).To(ContainSubstring(`Queries: 3 queries copied into the folder "Imported · Weekly"`))
+	})
+})
+
+var _ = Describe("The Add queries tree", func() {
+	var t *pickTree
+	BeforeEach(func() {
+		builtin, err := querylib.Parse([]byte(`{"queries": [{"name": "Activity", "children": [
+			{"name": "Blocked sessions", "query_id": 1, "sql": "select 1"},
+			{"name": "Session detail", "query_id": 2, "sql": "select {pid}"}]}]}`), querylib.BuiltinSource)
+		Expect(err).NotTo(HaveOccurred())
+		own, err := querylib.Parse([]byte(`{"next_id": 1010, "queries": [{"name": "Mine", "children": [
+			{"name": "Dead rows", "query_id": 1001, "sql": "select 1", "description": "vacuum lagging"},
+			{"name": "Deeper", "children": [
+				{"name": "Bloat", "query_id": 1002, "sql": "select 2"},
+				{"name": "Row detail", "query_id": 1003, "sql": "select {id}"}]},
+			{"name": "Sizes", "query_id": 1004, "sql": "select 4"}]}]}`), "own")
+		Expect(err).NotTo(HaveOccurred())
+		t = newPickTree(builtin, own, func(id int) bool { return id == 1004 })
+	})
+	// id is the tree id of a path (the ids themselves are internal)
+	id := func(path string) string {
+		for k, p := range t.nodes {
+			if p.path == path {
+				return k
+			}
+		}
+		Fail("no " + path)
+		return ""
+	}
+	names := func(ns []*querylib.Node) []string {
+		var out []string
+		for _, n := range ns {
+			out = append(out, n.Name)
+		}
+		return out
+	}
+
+	It("shows the built-in queries, then yours, as in the main window", func() {
+		Expect(t.children("")).To(Equal([]string{"b", id("Mine")}))
+		Expect(t.label("b")).To(Equal("Built-in"))
+		Expect(t.label(id("Built-in / Activity / Session detail"))).To(ContainSubstring("needs a master row"))
+		Expect(t.label(id("Mine / Sizes"))).To(ContainSubstring("already in this report"))
+	})
+
+	It("ticks every query of a folder and its subfolders, but not the greyed ones", func() {
+		t.tick(id("Mine"), true)
+		Expect(names(t.chosen())).To(Equal([]string{"Dead rows", "Bloat", "Sizes"}))
+		Expect(t.skipped()).To(Equal(1), "Row detail needs a master row")
+		Expect(t.label(id("Mine"))).To(Equal("Mine"), "all ticked: no count")
+	})
+
+	It("says how much of a folder is ticked", func() {
+		t.tick(id("Mine / Deeper / Bloat"), true)
+		Expect(t.label(id("Mine"))).To(Equal("Mine  (1 of 3)"))
+		Expect(t.label(id("Mine / Deeper"))).To(Equal("Deeper"), "its only query that can run is ticked")
+		Expect(t.skipped()).To(Equal(1), "Deeper is wholly ticked, so its greyed query was left out")
+		t.tick(id("Mine / Deeper / Bloat"), false)
+		Expect(t.label(id("Mine"))).To(Equal("Mine"))
+		Expect(t.skipped()).To(Equal(0))
+	})
+
+	It("adds in the order of the tree, not of the ticking", func() {
+		t.tick(id("Mine / Sizes"), true)
+		t.tick(id("Built-in / Activity / Blocked sessions"), true)
+		t.tick(id("Mine / Dead rows"), true)
+		Expect(names(t.chosen())).To(Equal([]string{"Blocked sessions", "Dead rows", "Sizes"}))
+		t.none()
+		Expect(t.chosen()).To(BeEmpty())
+	})
+
+	It("searches on every word of the path or description, opens the folders and keeps the ticks", func() {
+		t.tick(id("Built-in / Activity / Blocked sessions"), true)
+		open := t.search("VACUUM mine")
+		Expect(open).To(ConsistOf(id("Mine")))
+		Expect(t.children("")).To(Equal([]string{id("Mine")}))
+		Expect(t.children(id("Mine"))).To(Equal([]string{id("Mine / Dead rows")}))
+		Expect(t.search("bloat")).To(ConsistOf(id("Mine"), id("Mine / Deeper")))
+		Expect(t.search("nothing like this")).To(BeEmpty())
+		Expect(t.children("")).To(BeEmpty())
+		Expect(t.search("")).To(BeNil())
+		Expect(t.children("")).To(HaveLen(2))
+		Expect(names(t.chosen())).To(Equal([]string{"Blocked sessions"}), "ticks stay")
+	})
+
+	It("leaves out the built-in branch when there is none, and says what was added", func() {
+		Expect(newPickTree(nil, querylib.Empty(), nil).children("")).To(BeEmpty())
+		Expect(addedText(3, 0, "Chapter 1")).To(Equal("Added 3 queries to Chapter 1"))
+		Expect(addedText(1, 2, "Vacuum")).To(Equal("Added 1 query to Vacuum · skipped 2 queries that need a master row"))
 	})
 })

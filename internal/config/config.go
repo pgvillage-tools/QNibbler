@@ -60,6 +60,14 @@ type Config struct {
 	// running the same query again keeps the current tab (default off: a query
 	// with a chart opens the Chart tab).
 	GoToData bool `json:"GoToData,omitempty"`
+	// StorageColour is what colours the Storage treemap when it opens:
+	// "dead" (dead rows, the default) or "index" (index share).
+	StorageColour string `json:"StorageColour,omitempty"`
+	// IndexWarnPct and IndexCritPct: a table is orange from this share of its
+	// size in indexes, red from that; IndexMinMB: smaller tables stay green.
+	IndexWarnPct int `json:"IndexWarnPct"`
+	IndexCritPct int `json:"IndexCritPct"`
+	IndexMinMB   int `json:"IndexMinMB"`
 	// LastConnection fills in the connection form (never the password).
 	LastConnection Connection `json:"LastConnection"`
 
@@ -71,7 +79,28 @@ type Config struct {
 const (
 	DefaultMaxRows          = 5000
 	DefaultStatementTimeout = 120
+	DefaultIndexWarnPct     = 50
+	DefaultIndexCritPct     = 75
+	DefaultIndexMinMB       = 8
+	StorageByDead           = "dead"
+	StorageByIndex          = "index"
 )
+
+// CheckIndexLimits says what is wrong with limits of the index share, or nil.
+func CheckIndexLimits(warn, crit, minMB int) error {
+	switch {
+	case warn < 1 || warn > 99 || crit < 1 || crit > 99:
+		return errors.New("the index share limits must be from 1 to 99 %")
+	case warn >= crit:
+		return errors.New("the warning limit of the index share must be below the critical limit")
+	case minMB < 0:
+		return errors.New("the smallest table size must be 0 MB or more")
+	}
+	return nil
+}
+
+// StorageByIndexAtStart: the Storage treemap opens coloured by index share.
+func (c Config) StorageByIndexAtStart() bool { return c.StorageColour == StorageByIndex }
 
 // Defaults returns the settings of a first start.
 func Defaults() Config {
@@ -80,6 +109,9 @@ func Defaults() Config {
 		DefaultReport:           filepath.Join(home, "QNibbler-report.html"),
 		MaxRows:                 DefaultMaxRows,
 		StatementTimeoutSeconds: DefaultStatementTimeout,
+		IndexWarnPct:            DefaultIndexWarnPct,
+		IndexCritPct:            DefaultIndexCritPct,
+		IndexMinMB:              DefaultIndexMinMB,
 		LastConnection:          Connection{Port: "5432", SSLMode: "prefer"},
 	}
 }
@@ -101,6 +133,12 @@ func (c *Config) normalise() {
 	}
 	if c.StatementTimeoutSeconds < 0 {
 		c.StatementTimeoutSeconds = 0
+	}
+	if CheckIndexLimits(c.IndexWarnPct, c.IndexCritPct, c.IndexMinMB) != nil {
+		c.IndexWarnPct, c.IndexCritPct, c.IndexMinMB = d.IndexWarnPct, d.IndexCritPct, d.IndexMinMB
+	}
+	if c.StorageColour != StorageByIndex {
+		c.StorageColour = "" // dead rows
 	}
 	if c.LastConnection.Port == "" {
 		c.LastConnection.Port = "5432"

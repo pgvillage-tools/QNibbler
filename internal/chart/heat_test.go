@@ -2,6 +2,7 @@ package chart
 
 import (
 	"fmt"
+	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -118,5 +119,43 @@ var _ = Describe("Colour names", func() {
 	It("gives blue for an empty or unknown name", func() {
 		Expect(ColorByName("")).To(Equal(Palette[0]))
 		Expect(ColorByName("mauve")).To(Equal(Palette[0]))
+	})
+})
+
+var _ = Describe("BuildHeatWide (one column per value)", func() {
+	nan := math.NaN()
+
+	It("keeps the columns in the order of the query, also when they are numbers", func() {
+		h, err := BuildHeatWide([]string{"duo", "nibble"}, []string{"10", "9", "11"},
+			[][]float64{{1, 2, 3}, {4, nan, 6}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(h.Cols).To(Equal([]string{"10", "9", "11"}))
+		Expect(h.Rows).To(Equal([]string{"duo", "nibble"}))
+		v, ok := h.Value(1, 1)
+		Expect(ok).To(BeFalse(), "a NULL is no value: %v", v)
+		Expect(h.Filled).To(Equal(5))
+		Expect([]float64{h.Min, h.Max}).To(Equal([]float64{1, 6}))
+	})
+
+	It("adds up a row label that comes twice", func() {
+		h, err := BuildHeatWide([]string{"a", "a"}, []string{"x", "y"}, [][]float64{{1, nan}, {2, 5}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(h.Rows).To(Equal([]string{"a"}))
+		Expect(h.Cells[0]).To(Equal([]float64{3, 5}))
+		Expect(h.Summed).To(BeTrue())
+	})
+
+	It("explains a result without number columns, or without any value", func() {
+		_, err := BuildHeatWide([]string{"a"}, nil, [][]float64{{}})
+		Expect(err).To(MatchError(ContainSubstring("no number columns")))
+		_, err = BuildHeatWide([]string{"a"}, []string{"x"}, [][]float64{{nan}})
+		Expect(err).To(MatchError(ContainSubstring("No rows with a value")))
+	})
+
+	It("refuses value rows that do not match", func() {
+		_, err := BuildHeatWide([]string{"a", "b"}, []string{"x"}, [][]float64{{1}})
+		Expect(err).To(HaveOccurred())
+		_, err = BuildHeatWide([]string{"a"}, []string{"x", "y"}, [][]float64{{1}})
+		Expect(err).To(HaveOccurred())
 	})
 })

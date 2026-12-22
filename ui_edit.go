@@ -140,10 +140,18 @@ func (u *appUI) saveEditorToLibrary() {
 		withChart := func(n querylib.Node) querylib.Node {
 			kind := strings.ToLower(u.chartType.Selected)
 			li, vi := u.chartLabel.SelectedIndex(), u.chartValue.SelectedIndex()
+			wide := kind == "heatmap" && u.wideHeat()
+			if wide {
+				vi = max(vi, 0) // the wide form needs only the rows column
+			}
 			if kind != "" && kind != "none" && li >= 0 && vi >= 0 && u.master.res.HasColumns() {
 				n.GraphType, n.LabCol, n.ValCol, n.ColCol, n.Color = kind, li, vi, 0, ""
-				if kind == "heatmap" {
+				n.HeatLayout = heatLayoutToStore(kind, u.chartLayout.Selected)
+				if kind == "heatmap" && !wide {
 					n.ColCol = max(u.chartCol.SelectedIndex(), 0)
+				}
+				if wide {
+					n.ValCol = 0
 				}
 				if kind != "pie" {
 					n.Color = colorToStore(u.chartColor.Selected)
@@ -218,7 +226,7 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 		typ.SetText(init.Type)
 		typ.SetPlaceHolder("optional, free text")
 		names, kinds := u.resultColumnsFor(init.SQL)
-		cc = newChartCols(names, kinds, init.Graph(), init.LabCol, init.ColCol, init.ValCol, init.Color)
+		cc = newChartCols(names, kinds, init.Graph(), init.LabCol, init.ColCol, init.ValCol, init.Color, layoutOf(&init))
 		sf = u.newStatusFields(init, names, existing)
 		sql = widget.NewMultiLineEntry()
 		sql.TextStyle = fyne.TextStyle{Monospace: true}
@@ -310,11 +318,12 @@ func (u *appUI) showNodeDialog(existing *querylib.Node, folder bool, parent, aft
 				u.retryNode(err, existing, folder, parent, after, with)
 				return
 			}
-			with.GraphType, with.LabCol, with.ColCol, with.ValCol, with.Color = "", 0, 0, 0, ""
+			with.GraphType, with.LabCol, with.ColCol, with.ValCol, with.Color, with.HeatLayout = "", 0, 0, 0, "", ""
 			if g := cc.graph.Selected; g != "none" && g != "" {
 				with.GraphType = g
 				with.LabCol, with.ColCol, with.ValCol = cc.chosen()
 				with.Color = cc.chosenColor()
+				with.HeatLayout = heatLayoutToStore(g, cc.layout.Selected)
 				if n := len(cc.names); cc.names != nil && (with.LabCol >= n || with.ColCol >= n || with.ValCol >= n) {
 					u.retryNode(fmt.Errorf("the chart uses a column the query does not have (it has %d: %s)",
 						n, strings.Join(cc.names, ", ")), existing, folder, parent, after, with)
@@ -372,7 +381,11 @@ func (u *appUI) retryNode(err error, existing *querylib.Node, folder bool, paren
 // ensureEditable runs next when the library is a file. Without a query file
 // yet, the first change starts one: queries.json in the data folder, holding
 // only what the user adds (the built-in queries stay in the Built-in branch).
-func (u *appUI) ensureEditable(next func()) {
+func (u *appUI) ensureEditable(next func()) { u.ensureEditableIn(u.w, next) }
+
+// ensureEditableIn is ensureEditable with its questions in window win (the
+// Report builder asks in its own window).
+func (u *appUI) ensureEditableIn(win fyne.Window, next func()) {
 	if u.lib.Editable() {
 		next()
 		return
@@ -385,7 +398,7 @@ func (u *appUI) ensureEditable(next func()) {
 			f = path
 		}
 		dialog.ShowError(fmt.Errorf("the query file %s could not be loaded, so the starter library is shown.\n"+
-			"Fix or remove that file first (File > Reload query file shows the problem)", f), u.w)
+			"Fix or remove that file first (File > Reload query file shows the problem)", f), win)
 		return
 	}
 	dialog.ShowConfirm("Start your own query library",
@@ -401,7 +414,7 @@ func (u *appUI) ensureEditable(next func()) {
 				lib = querylib.Empty() // never turn the built-in library into your own
 			}
 			if err := lib.SaveAs(path); err != nil {
-				dialog.ShowError(fmt.Errorf("saving %s: %v", path, err), u.w)
+				dialog.ShowError(fmt.Errorf("saving %s: %v", path, err), win)
 				return
 			}
 			if lib != u.lib {
@@ -410,7 +423,7 @@ func (u *appUI) ensureEditable(next func()) {
 			u.updateTreeInfo()
 			u.setStatus("The query library is now " + path)
 			next()
-		}, u.w)
+		}, win)
 }
 
 // libraryChanged saves the library, refreshes the tree and shows focus.

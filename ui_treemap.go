@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"QNibbler/internal/config"
 	"QNibbler/internal/nibbler"
 	"QNibbler/internal/pg"
 	"QNibbler/internal/treemap"
@@ -22,7 +23,7 @@ import (
 
 // Storage treemap: a separate window with the tables of the database as
 // blocks sized by their disk space, grouped per schema, coloured by their
-// share of dead rows. Read on its own read-only connection; sizes change
+// share of dead rows or by the share of their size in indexes (Colour by). Read on its own read-only connection; sizes change
 // slowly, so it reads once and on Refresh. Click a schema (or a block of
 // smaller tables), or pick it in the Schema selector, to zoom in. Right-click a table for Copy name
 // and Indexes of this table.
@@ -45,8 +46,26 @@ type storageWindow struct {
 	refresh   *widget.Button
 	mascot    *mascot
 	stop      chan struct{}
-	panel     *widget.PopUp  // the information panel of a table (zoomed into a schema)
-	panelOf   *treemap.Table // the table the panel shows
+	panel     *widget.PopUp   // the information panel of a table (zoomed into a schema)
+	panelOf   *treemap.Table  // the table the panel shows
+	colourBy  *widget.Select  // Dead rows or Index share
+	colour    treemap.Colour  // what colours the blocks now
+	legend    *fyne.Container // the explanation of the colours
+}
+
+const (
+	colourDead  = "Dead rows"
+	colourIndex = "Index share"
+)
+
+// storageColour is the colouring by dead rows, or by index share with the
+// limits of the settings.
+func storageColour(cfg config.Config, byIndex bool) treemap.Colour {
+	if !byIndex {
+		return treemap.Colour{}
+	}
+	return treemap.Colour{ByIndex: true, Warn: float64(cfg.IndexWarnPct), Crit: float64(cfg.IndexCritPct),
+		MinBytes: int64(cfg.IndexMinMB) << 20}
 }
 
 // openStorage opens the Storage treemap window (or brings it to the front).
@@ -119,10 +138,26 @@ func (sw *storageWindow) build() fyne.CanvasObject {
 	sw.setting = true
 	sw.schemas.SetSelected(allSchemas)
 	sw.setting = false
+	sw.legend = container.NewHBox()
+	sw.colourBy = widget.NewSelect([]string{colourDead, colourIndex}, func(c string) {
+		if !sw.setting {
+			sw.setColour(c == colourIndex)
+		}
+	})
+	sw.colour = storageColour(sw.u.cfg, sw.u.cfg.StorageByIndexAtStart())
+	sw.setting = true
+	if sw.colour.ByIndex {
+		sw.colourBy.SetSelected(colourIndex)
+	} else {
+		sw.colourBy.SetSelected(colourDead)
+	}
+	sw.setting = false
+	sw.fillLegend()
 	sw.refresh = widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), sw.load)
 	sw.refresh.Disable()
 	sw.schemaBox = container.NewGridWrap(fyne.NewSize(200, sw.schemas.MinSize().Height), sw.schemas)
-	bar := container.NewHBox(widget.NewLabel("Schema"), sw.schemaBox, widget.NewLabel("Show"), top, layout.NewSpacer(), sw.refresh)
+	bar := container.NewHBox(widget.NewLabel("Schema"), sw.schemaBox, widget.NewLabel("Show"), top,
+		widget.NewLabel("Colour by"), sw.colourBy, layout.NewSpacer(), sw.refresh)
 
 	sw.summary = widget.NewLabelWithStyle("Reading the tables…", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	sw.view = newMapView(sw)
@@ -132,15 +167,41 @@ func (sw *storageWindow) build() fyne.CanvasObject {
 	sw.status.Truncation = fyne.TextTruncateEllipsis
 	sw.mascot = newMascot()
 
-	legend := container.NewHBox(widget.NewLabel("Dead rows:"),
-		legendItem(treemap.Good, "under 10 %"),
-		legendItem(treemap.Warn, "10–20 %"),
-		legendItem(treemap.Crit, "20 % or more"),
-		legendItem(treemap.Unknown, "no statistics"),
-		legendItem(treemap.Other, "smaller tables together"))
-	bottom := container.NewVBox(sw.info, legend,
+	bottom := container.NewVBox(sw.info, sw.legend,
 		container.NewBorder(nil, nil, container.NewCenter(sw.mascot.img), nil, sw.status))
 	return container.NewBorder(container.NewVBox(bar, sw.summary), bottom, nil, nil, sw.view)
+}
+
+// fillLegend explains the colours of the current colouring, with its limits.
+func (sw *storageWindow) fillLegend() {
+	title, good, warn, crit := sw.colour.Legend()
+	items := []fyne.CanvasObject{widget.NewLabel(title),
+		legendItem(treemap.Good, good),
+		legendItem(treemap.Warn, warn),
+		legendItem(treemap.Crit, crit)}
+	if !sw.colour.ByIndex {
+		items = append(items, legendItem(treemap.Unknown, "no statistics"))
+	}
+	items = append(items, legendItem(treemap.Other, "smaller tables together"))
+	sw.legend.Objects = items
+	sw.legend.Refresh()
+}
+
+// setColour colours the map by dead rows or by index share; the schema
+// selector counts the orange and red tables of that colouring.
+func (sw *storageWindow) setColour(byIndex bool) {
+	sw.colour = storageColour(sw.u.cfg, byIndex)
+	sw.fillLegend()
+	if sw.tables != nil {
+		sw.fillSchemas()
+	}
+	sw.show()
+}
+
+// settingsChanged takes new limits of the index share from File › Settings…;
+// the colouring chosen in the window stays.
+func (sw *storageWindow) settingsChanged() {
+	sw.setColour(sw.colour.ByIndex)
 }
 
 func legendItem(l treemap.Level, text string) fyne.CanvasObject {
@@ -231,7 +292,7 @@ func (sw *storageWindow) show() {
 		return // still building the window
 	}
 	sw.hidePanel() // the map changes: the panel would point at nothing
-	m := treemap.Build(sw.tables, sw.top, sw.schema)
+	m := treemap.BuildBy(sw.tables, sw.top, sw.schema, sw.colour)
 	sw.view.setMap(m)
 	if len(m.Groups) == 0 && sw.tables != nil {
 		sw.summary.SetText("No tables with data in this database")
@@ -254,7 +315,7 @@ const allSchemas = "All schemas"
 func (sw *storageWindow) fillSchemas() {
 	opts := []string{allSchemas}
 	sw.choice = map[string]string{allSchemas: ""}
-	for _, sc := range treemap.Schemas(sw.tables) {
+	for _, sc := range treemap.SchemasBy(sw.tables, sw.colour) {
 		c := sc.Choice()
 		opts = append(opts, c)
 		sw.choice[c] = sc.Name
@@ -318,8 +379,8 @@ func (sw *storageWindow) togglePanel(t *treemap.Table, at fyne.Position) {
 	for _, f := range t.Fields() {
 		form.Add(widget.NewLabelWithStyle(f.Name, fyne.TextAlignTrailing, fyne.TextStyle{Bold: true}))
 		val := widget.NewLabel(f.Value)
-		if f.Name == "Dead rows" {
-			switch t.Level() {
+		if f.Name == "Dead rows" && !sw.colour.ByIndex || f.Name == "Index share" && sw.colour.ByIndex {
+			switch t.LevelBy(sw.colour) {
 			case treemap.Crit:
 				val.Importance = widget.DangerImportance
 			case treemap.Warn:

@@ -32,6 +32,7 @@ type ChartSpec struct {
 	Label int    // label column (heatmap: rows)
 	Value int    // value column
 	Col   int    // heatmap: the column of the heatmap columns
+	Wide  bool   // heatmap in the wide form: Label gives the rows, every number column is a heatmap column
 	Color string // a palette colour name; empty is blue
 }
 

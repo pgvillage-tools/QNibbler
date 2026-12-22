@@ -24,6 +24,17 @@ func chartHTML(cr CheckResult) template.HTML {
 	if res == nil {
 		res = cr.Result
 	}
+	if c.Type == "heatmap" && c.Wide {
+		if c.Label < 0 || c.Label >= len(res.Columns) {
+			return ""
+		}
+		rows, cols, vals := res.WideHeat(c.Label)
+		h, err := chart.BuildHeatWide(rows, cols, vals)
+		if err != nil {
+			return ""
+		}
+		return template.HTML(HeatSVG(h, "values", res.Columns[c.Label], "", c.Color))
+	}
 	if c.Value < 0 || c.Value >= len(res.Columns) || c.Label < 0 || c.Label >= len(res.Columns) {
 		return ""
 	}
@@ -247,8 +258,13 @@ func HeatSVG(h *chart.Heat, valueName, rowName, colName, colour string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" width="%d" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
 		width, height, width, html.EscapeString(valueName))
-	fmt.Fprintf(&b, `<text x="0" y="16" class="axis-title">%s by %s (rows) and %s (columns)</text>`,
-		html.EscapeString(valueName), html.EscapeString(rowName), html.EscapeString(colName))
+	if colName == "" { // the wide form: the columns are the query's number columns
+		fmt.Fprintf(&b, `<text x="0" y="16" class="axis-title">%s by %s (rows) and the number columns</text>`,
+			html.EscapeString(valueName), html.EscapeString(rowName))
+	} else {
+		fmt.Fprintf(&b, `<text x="0" y="16" class="axis-title">%s by %s (rows) and %s (columns)</text>`,
+			html.EscapeString(valueName), html.EscapeString(rowName), html.EscapeString(colName))
+	}
 	b.WriteString(legend)
 	for c, name := range h.Cols {
 		fmt.Fprintf(&b, `<text class="tick" transform="translate(%d %d) rotate(-45)">%s</text>`,

@@ -37,6 +37,7 @@ QNReporter --list /opt/qnreporter/weekly.qnr                   # what is in the 
 | `--host`, `--port`, `--db`, `--user`, `--sslmode` | the connection, as with psql |
 | `--out FILE` | the HTML report; `{host}`, `{db}`, `{date}` (2026-12-15), `{time}` (0605) and `{report}` are filled in. Default `{report}-{host}-{db}-{date}.html` |
 | `--timeout SEC` | statement timeout per query, default 120 (0 = none) |
+| `--summary FILE` | also the result as JSON, for a monitoring system (see below); `-` is the standard output. Placeholders as `--out` |
 | `--list` | show the chapters and queries, run nothing |
 | `--version`, `--help` | |
 
@@ -73,6 +74,30 @@ On the screen one line, e.g.
 ```
 Health report – db1/sales: 0 critical, 4 warnings, 0 failed, 11 passed → /var/reports/db1-sales-2026-12-15.html
 ```
+
+## Summary for a monitoring system
+
+`--summary FILE` writes the result as JSON too, so Nagios, Zabbix or a script can read
+it without opening the HTML. It is written for every run, also when there is no report
+(exit code 3): then with `error` and without `counts`. With `--summary -` the JSON goes
+to the standard output and the line above to the standard error.
+
+```json
+{
+  "report": "Health report", "host": "db1", "db": "sales",
+  "generated": "2026-12-15T06:00:04+01:00",
+  "overall": "warning", "exit_code": 1,
+  "counts": { "critical": 0, "warning": 4, "failed": 0, "ok": 11, "info": 15, "skipped": 1 },
+  "findings": [
+    { "chapter": "Vacuum", "check": "Tables with dead rows", "status": "warning",
+      "reason": "orders: dead_pct = 23.1 (above 20)" }
+  ],
+  "html": "/var/reports/db1-sales-2026-12-15.html"
+}
+```
+
+`overall` and `status` are `ok`, `info`, `warning`, `failed` or `critical`; the
+findings are the warnings, failed and critical checks, worst first.
 
 ## Weekly with cron
 

@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,6 +119,42 @@ func ParseNumber(s string) (float64, bool) {
 		return 0, false
 	}
 	return f, true
+}
+
+// WideHeat reads a result in the wide form for a heatmap: the label column
+// gives the rows, and every number column (see NumericColumn) other than the
+// label column is a heatmap column, in the order of the query. Text columns
+// are left out. vals[i][j] is NaN where row i has no number in column j (a
+// NULL). A NULL label reads as "(null)".
+func (r *Result) WideHeat(labelCol int) (rows, cols []string, vals [][]float64) {
+	if r == nil || labelCol < 0 || labelCol >= len(r.Columns) {
+		return nil, nil, nil
+	}
+	var idx []int
+	for j, name := range r.Columns {
+		if j != labelCol && r.NumericColumn(j) {
+			idx = append(idx, j)
+			cols = append(cols, name)
+		}
+	}
+	for i := range r.Rows {
+		label := "(null)"
+		if !r.IsNull(i, labelCol) {
+			label = r.Cell(i, labelCol)
+		}
+		row := make([]float64, len(idx))
+		for k, j := range idx {
+			row[k] = math.NaN()
+			if !r.IsNull(i, j) {
+				if v, ok := ParseNumber(r.Cell(i, j)); ok {
+					row[k] = v
+				}
+			}
+		}
+		rows = append(rows, label)
+		vals = append(vals, row)
+	}
+	return rows, cols, vals
 }
 
 // Series picks a label column and a numeric value column for a chart. Rows

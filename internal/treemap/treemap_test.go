@@ -219,3 +219,75 @@ var _ = Describe("The information panel of a table", func() {
 		Expect((&Table{}).Fields()[2].Value).To(Equal("no statistics"))
 	})
 })
+
+var _ = Describe("Colouring by index share", func() {
+	// 8 MB and more is judged; orange from 50 %, red from 75 %
+	c := Colour{ByIndex: true, Warn: 50, Crit: 75, MinBytes: 8 << 20}
+	const mb = 1 << 20
+	tb := func(total, index int64) *Table {
+		return &Table{Schema: "public", Name: "t", Total: total * mb, Heap: (total - index) * mb, Index: index * mb, Live: 10}
+	}
+
+	DescribeTable("gives the colour of a table",
+		func(total, index int64, want Level) { Expect(tb(total, index).LevelBy(c)).To(Equal(want)) },
+		Entry("under the warning", int64(100), int64(49), Good),
+		Entry("at the warning", int64(100), int64(50), Warn),
+		Entry("just under critical", int64(100), int64(74), Warn),
+		Entry("at critical", int64(100), int64(75), Crit),
+		Entry("small tables stay green", int64(7), int64(6), Good),
+		Entry("from the smallest size on", int64(8), int64(7), Crit),
+	)
+
+	It("judges every table with a smallest size of 0, and a table without a size not at all", func() {
+		c0 := c
+		c0.MinBytes = 0
+		Expect(tb(1, 1).LevelBy(c0)).To(Equal(Crit))
+		Expect((&Table{}).LevelBy(c)).To(Equal(Unknown))
+		Expect((&Table{}).IndexPct()).To(Equal(-1.0))
+	})
+
+	It("is by dead rows when not by index, as before", func() {
+		for _, t := range tables() {
+			Expect(t.LevelBy(Colour{})).To(Equal(t.Level()), t.Name)
+		}
+	})
+
+	It("colours the blocks, counts the red tables in the summary and the selector", func() {
+		ts := []*Table{tb(100, 80), tb(200, 120), tb(300, 10)}
+		ts[1].Name, ts[2].Name = "u", "v"
+		ts[2].Live, ts[2].Dead = 10, 9000 // red by dead rows, green by index
+		m := BuildBy(ts, 0, "", c)
+		levels := map[string]Level{}
+		for _, b := range m.Groups[0].Blocks {
+			levels[b.Table.Name] = b.Level()
+		}
+		Expect(levels).To(Equal(map[string]Level{"t": Crit, "u": Warn, "v": Good}))
+		Expect(m.Summary("")).To(ContainSubstring("1 table with 75 % or more of its size in indexes"))
+		Expect(m.Summary("")).NotTo(ContainSubstring("dead rows"))
+		Expect(SchemasBy(ts, c)[0].Choice()).To(HaveSuffix("· 1 red · 1 orange"))
+		Expect(Schemas(ts)[0].Choice()).To(HaveSuffix("· 1 red"), "by dead rows: only v")
+	})
+
+	It("adds the share to the line under the mouse only when colouring by it", func() {
+		Expect(BuildBy([]*Table{tb(100, 80)}, 0, "", c).Groups[0].Blocks[0].Info()).To(ContainSubstring("indexes 80.0 % of the size"))
+		Expect(Build([]*Table{tb(100, 80)}, 0, "").Groups[0].Blocks[0].Info()).NotTo(ContainSubstring("% of the size"))
+	})
+
+	It("explains its limits in the legend", func() {
+		title, good, warn, crit := c.Legend()
+		Expect([]string{title, good, warn, crit}).To(Equal([]string{"Index share:", "under 50 %, or smaller than 8 MB", "50–75 %", "75 % or more"}))
+		_, good, _, _ = Colour{ByIndex: true, Warn: 40, Crit: 60}.Legend()
+		Expect(good).To(Equal("under 40 %"))
+		title, _, _, crit = Colour{}.Legend()
+		Expect(title + " " + crit).To(Equal("Dead rows: 20 % or more"))
+	})
+
+	It("is in the information panel", func() {
+		got := map[string]string{}
+		for _, f := range tb(100, 80).Fields() {
+			got[f.Name] = f.Value
+		}
+		Expect(got).To(HaveKeyWithValue("Index share", "80.0 % of the size"))
+		Expect((&Table{}).Fields()[3]).To(Equal(Field{"Index share", "no size"}))
+	})
+})

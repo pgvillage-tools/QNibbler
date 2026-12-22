@@ -159,9 +159,13 @@ their indexes* are examples.
 - **Locks**: who blocks whom, as a tree. The sessions that cause it are on top in red.
   Right-click a session for Explain, Cancel or Terminate; *As a table* opens *Blocked
   sessions* in the main window.
-- **Storage**: the tables as blocks sized by disk space, per schema, coloured by dead rows.
-  Click a schema to zoom in, click a table for its vacuum history, right-click it for its
-  indexes.
+- **Storage**: the tables as blocks sized by disk space, per schema. *Colour by* colours
+  them by **dead rows** (orange from 10 %, red from 20 %) or by **index share**, the part
+  of a table's size taken by its indexes (orange from 50 %, red from 75 %, tables under
+  8 MB stay green; these limits are in *File › Settings…*). The legend shows the limits,
+  and the schema selector counts the orange and red tables of the colouring. Click a
+  schema to zoom in, click a table for its vacuum history and index share, right-click
+  it for its indexes.
 - **Advisor**: a quick check-up. It runs every query with a status rule (yours and the
   built-in ones) and lists what it sees, with advice and a button that opens the query.
 
@@ -182,8 +186,12 @@ your browser. The file needs nothing else: you can mail it, and it opens offline
 ### The Report builder
 
 **Report › Report builder…** makes your own reports. *Duplicate* a built-in report or
-start with *New*, add chapters, and *Add queries…* (search on words of the name, folder
-or description). Select a query in the report for:
+start with *New*, add chapters, and *Add queries…*. That shows the queries as a tree,
+as the main window does: click a folder's name to open it, tick the box of a query, or
+of a folder for all its queries (subfolders too; a folder says "(3 of 5)" when partly
+ticked). The search shows the queries with every word in their name, folder or
+description and opens their folders; your ticks stay. *Select none* starts over. The
+queries are added in the order of the tree. Select a query in the report for:
 
 - **Show**: table, chart or both;
 - **Rows**: the most rows shown (the status still looks at every row);
@@ -200,6 +208,15 @@ writes the same HTML report, for example every week from cron. QNReporter has it
 packages and its own README.
 
 A `.qnr` file is a snapshot: after changing a query, export the report again.
+
+**Import…** takes a `.qnr` file in, for instance from a colleague. The report is added
+to your reports, and its queries are copied into a new folder of your query library
+named after it, *Imported · <title>*, with new numbers: nothing of yours is doubled or
+overwritten. Keep the folder, move the queries into your own folders (pencil › Folder;
+the report keeps working), or delete them and add your own versions to the report.
+
+With `--summary FILE`, QNReporter also writes the result as JSON for a monitoring
+system: the counts, every finding and the exit code (see its README).
 
 ## Data folder and settings
 
@@ -220,7 +237,8 @@ computer: every user works with the same ones. They never contain passwords.
   in use.
 
 Your own settings are in *File › Settings…*: the query file, the report file name, the
-row limit and the statement timeout. *Run on click* and *Read-only* are remembered from
+row limit, the statement timeout, and for Storage the colouring it opens with and the
+limits of the index share. *Run on click* and *Read-only* are remembered from
 the tick boxes at the top right.
 
 ## Keyboard and tips

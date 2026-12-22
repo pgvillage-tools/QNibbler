@@ -5,41 +5,37 @@ about the items; a new item gets the next free number, a done item keeps its num
 
 ## To do
 
-1. **Report builder, later**: a tree picker for *Add queries…* (now a list with the
-   folder path and a search): folders to open and close, a tick on a folder adds all
-   its queries, the search filters the tree. The list is fine for now (2026-12-16); maybe
-   later. *(small)* — The heatmap legend in the HTML report: done in 2.14.0.
+Items 1–4 are done in 2.15.0 (see CHANGELOG.md).
 
-2. **Storage treemap, later**: colour by index share (how much of a table's size is
-   indexes) as a second choice next to dead rows. *(small)*
-3. **Heatmap, wide form**: a result with one column per value (e.g. Mon … Sun) as a
-   heatmap without rewriting the query: the label column as rows, every numeric column
-   as a heatmap column. *(small)*
-
-4. **QNReporter, later**: *Import* of a `.qnr` file in QNibbler (its queries added to the
-   library with new numbers, the report linked to them: the safe way to share a report
-   with a colleague); `--summary FILE` with the counts as JSON for a monitoring system.
-   *(small)*
-5. **Optional clauses in a query** *(idea, still being thought over, 2026-12-15)*: a part
-   of the SQL in brackets is only used when its parameter is given:
+5. **Optional parts in a query** *(agreed 2026-12-21, for the next release; the idea of
+   2026-12-15)*. A part of the SQL in **double brackets** is only used when its
+   parameter is given:
 
    ```sql
    select usename, datname, state, query
    from pg_stat_activity
-   [where usename = {username}]
+   [[where usename = {username}]]
    ```
 
    At run time a small box asks for the values. A value fills `{username}` safely (as
-   with detail queries) and the brackets go; an empty value removes the whole bracketed
-   part, so the query shows everything. Worked out so far:
-   - several optional parts: `where true [and usename = {username}] [and datname = {database}]`
-   - a `{name}` outside brackets is required; the box does not run without it
-   - the box remembers the last values per query; Enter runs, Esc cancels
-   - Run on click shows the box; automatic Refresh reuses the last values
-   - History keeps the SQL as it ran; reports and the Advisor keep skipping such queries
-   - **open: the notation.** `[ … ]` (only when it holds a `{name}`, never inside quotes or
-     comments) clashes only with an array index that is a parameter, `tags[{n}]`;
-     `[[ … ]]` never clashes (as in Metabase); `/*[ … ]*/` also runs unchanged in psql.
+   with detail queries) and the brackets go; an empty value removes the whole part, so
+   the query shows everything.
+   - several optional parts: `where true [[and usename = {username}]] [[and datname = {database}]]`;
+   - a `{name}` outside double brackets is required; the box does not run without it;
+   - `[[ … ]]` only counts when it holds a `{name}` and is not inside quotes or
+     comments, so PostgreSQL's own brackets (`tags[1]`, `ARRAY[[1,2],[3,4]]`) never
+     clash (the notation of Metabase);
+   - the box remembers the last values per query; Enter runs, Esc cancels; Run on click
+     shows the box; automatic Refresh reuses the last values;
+   - History keeps the SQL as it ran; reports, the Advisor and QNReporter keep skipping
+     such queries; Format leaves `[[` and `]]` alone.
+   - **Built to be removed without a trace** if it does not work out: all logic in one
+     package of its own (`internal/optsql`, standard library only, its own specs), the
+     box in one file of its own, one connection point just before a query runs, **no
+     new field in the query file** (the notation lives only in the SQL text), no other
+     changes in reports, the Advisor or QNReporter. Removing it is: delete the package
+     and the file, and the one line at the connection point; no switch in Settings.
+   *(medium)*
 
 ## Long term
 

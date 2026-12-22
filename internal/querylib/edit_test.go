@@ -3,6 +3,7 @@ package querylib
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -209,6 +210,39 @@ var _ = Describe("A description", func() {
 		data, err := l.JSON()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(data)).NotTo(ContainSubstring(`\t`))
+	})
+})
+
+var _ = Describe("A heatmap in the wide form", func() {
+	It("is kept in the file as heat_layout wide, and only for a heatmap", func() {
+		l, err := Parse([]byte(`[{"name": "F", "children": [
+			{"name": "Wide", "sql": "select 1", "graph": "heatmap", "heat_layout": "Wide", "labelcol": 0},
+			{"name": "Long", "sql": "select 2", "graph": "heatmap", "labelcol": 0, "colcol": 1, "valcol": 2},
+			{"name": "Bar", "sql": "select 3", "graph": "bar", "heat_layout": "wide"}]}]`), "test")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(l.Find("F/Wide").WideHeat()).To(BeTrue())
+		Expect(l.Find("F/Long").WideHeat()).To(BeFalse())
+		Expect(l.Find("F/Bar").WideHeat()).To(BeFalse(), "only a heatmap has a layout")
+		data, err := l.JSON()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(strings.Count(string(data), `"heat_layout": "wide"`)).To(Equal(1))
+	})
+
+	It("is shown by the built-in demo Sessions per database and state", func() {
+		n := Starter().Find("QNibbler demo/Sessions per database and state")
+		Expect(n).NotTo(BeNil())
+		Expect(n.WideHeat()).To(BeTrue())
+		Expect(n.SQL).To(ContainSubstring("count(*) filter (where state = 'active') as active"))
+	})
+
+	It("is shown by the built-in demo Random week, one column per day, next to the long form", func() {
+		w := Starter().Find("QNibbler demo/Random week, one column per day")
+		Expect(w).NotTo(BeNil())
+		Expect(w.WideHeat()).To(BeTrue())
+		Expect(w.LabCol).To(Equal(0))
+		long := Starter().Find("QNibbler demo/Random week as a heatmap")
+		Expect(long.Graph()).To(Equal("heatmap"))
+		Expect(long.WideHeat()).To(BeFalse())
 	})
 })
 

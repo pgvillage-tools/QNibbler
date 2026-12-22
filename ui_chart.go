@@ -56,12 +56,15 @@ func (u *appUI) updateChartControls(node *querylib.Node) bool {
 			if node.Graph() == "heatmap" && node.ColCol < len(opts) {
 				col = node.ColCol
 			}
+			if node.Graph() == "heatmap" {
+				u.chartLayout.SetSelected(layoutOf(node))
+			}
 			u.chartColor.SetSelected(colorChoice(node.Color))
 		} else if node != nil {
 			u.chartType.SetSelected("None")
 			u.chartColor.SetSelected(colorChoice(""))
 		}
-		if strings.EqualFold(u.chartType.Selected, "heatmap") && col < 0 {
+		if strings.EqualFold(u.chartType.Selected, "heatmap") && col < 0 && !u.wideHeat() {
 			label, col, value = heatDefaults(u.master.numCols)
 		}
 		u.chartLabel.SetSelectedIndex(label)
@@ -94,7 +97,7 @@ func (u *appUI) onChartControls() {
 	if u.suppress {
 		return
 	}
-	if strings.EqualFold(u.chartType.Selected, "heatmap") && u.chartCol.SelectedIndex() < 0 && len(u.chartCol.Options) > 0 {
+	if strings.EqualFold(u.chartType.Selected, "heatmap") && !u.wideHeat() && u.chartCol.SelectedIndex() < 0 && len(u.chartCol.Options) > 0 {
 		// just switched to a heatmap: rows, columns and value from the result
 		l, c, v := heatDefaults(u.master.numCols)
 		u.suppress = true
@@ -137,15 +140,55 @@ func (u *appUI) showChartCols(kind string) {
 		u.chartColor.Hide()
 		u.chartSwatch.Hide()
 	}
-	if kind == "heatmap" {
+	switch {
+	case kind == "heatmap" && u.wideHeat():
+		// wide: the rows from one column, every number column is a column
+		u.chartLayout.Show()
+		u.chartLabelTxt.SetText("Rows")
+		u.chartColTxt.Hide()
+		u.chartCol.Hide()
+		u.chartValueTxt.Hide()
+		u.chartValue.Hide()
+	case kind == "heatmap":
+		u.chartLayout.Show()
 		u.chartLabelTxt.SetText("Rows")
 		u.chartColTxt.Show()
 		u.chartCol.Show()
-	} else {
+		u.chartValueTxt.Show()
+		u.chartValue.Show()
+	default:
+		u.chartLayout.Hide()
 		u.chartLabelTxt.SetText("Labels")
 		u.chartColTxt.Hide()
 		u.chartCol.Hide()
+		u.chartValueTxt.Show()
+		u.chartValue.Show()
 	}
+}
+
+// The layouts of a heatmap, as the Chart tab and the edit dialog show them.
+const (
+	layoutLong = "Long"
+	layoutWide = "Wide"
+)
+
+// wideHeat: the Chart tab is set to a heatmap in the wide form.
+func (u *appUI) wideHeat() bool { return u.chartLayout != nil && u.chartLayout.Selected == layoutWide }
+
+// layoutOf is the layout choice for a query's heatmap.
+func layoutOf(n *querylib.Node) string {
+	if n != nil && n.WideHeat() {
+		return layoutWide
+	}
+	return layoutLong
+}
+
+// heatLayoutToStore is the heat_layout to store for a layout choice.
+func heatLayoutToStore(graph, layout string) string {
+	if strings.EqualFold(graph, "heatmap") && layout == layoutWide {
+		return querylib.HeatWide
+	}
+	return ""
 }
 
 // setChartMsg sets the line above the chart (and what returns after hovering).
@@ -201,8 +244,42 @@ func (u *appUI) drawChart() {
 	u.chart.Set(kind, title, res.Columns[vi], labels, values)
 }
 
+// drawHeatWide draws a heatmap of a result in the wide form: the rows from the
+// chosen column, every number column a heatmap column in the order of the SQL.
+func (u *appUI) drawHeatWide() {
+	res := u.master.res
+	li := u.chartLabel.SelectedIndex()
+	if li < 0 {
+		u.chart.Clear()
+		u.setChartMsg("Pick the column for the rows; every number column becomes a column of the heatmap.")
+		return
+	}
+	rows, cols, vals := res.WideHeat(li)
+	h, err := chart.BuildHeatWide(rows, cols, vals)
+	if err != nil {
+		u.chart.Clear()
+		u.setChartMsg(err.Error())
+		return
+	}
+	title := "Result"
+	if u.current != nil && strings.TrimSpace(u.master.sql) == strings.TrimSpace(u.current.SQL) {
+		title = u.current.Name
+	}
+	msg := fmt.Sprintf("%s (rows) by the number columns %s: %d × %d, %d with a value. Point at a cell for its value.",
+		res.Columns[li], strings.Join(cols, ", "), len(h.Rows), len(h.Cols), h.Filled)
+	if h.Summed {
+		msg += " Rows with the same " + res.Columns[li] + " are added up."
+	}
+	u.setChartMsg(msg)
+	u.chart.SetHeat(title, "value", res.Columns[li], "column", h)
+}
+
 // drawHeat draws the heatmap: rows, columns and value from three columns.
 func (u *appUI) drawHeat() {
+	if u.wideHeat() {
+		u.drawHeatWide()
+		return
+	}
 	res := u.master.res
 	li, ci, vi := u.chartLabel.SelectedIndex(), u.chartCol.SelectedIndex(), u.chartValue.SelectedIndex()
 	if li < 0 || ci < 0 || vi < 0 {

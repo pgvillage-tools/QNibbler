@@ -484,7 +484,10 @@
       {
         "name": "Random week, one column per day",
         "query_id": 37,
-        "description": "Demo: 12 rows with a random number from 1 to 9 for every day of the week, one column per day (the wide form). The next query shows the same week in the form a heatmap needs.",
+        "description": "Demo: 12 rows with a random number from 1 to 9 for every day of the week, one column per day, shown as a heatmap in the wide form: every number column is a heatmap column, Mon to Sun in the order of the SQL. The next query shows the same week in the long form (id, day, value). Run it again for new numbers.",
+        "graph": "heatmap",
+        "heat_layout": "wide",
+        "labelcol": 0,
         "sql": "SELECT  *\n,trunc(random() * 9 + 1) as \"Mon\"\n,trunc(random() * 9 + 1) as \"Tue\"\n,trunc(random() * 9 + 1) as \"Wed\"\n,trunc(random() * 9 + 1) as \"Thu\"\n,trunc(random() * 9 + 1) as \"Fri\"\n,trunc(random() * 9 + 1) as \"Sat\"\n,trunc(random() * 9 + 1) as \"Sun\"\nFROM    generate_series(1, 12) id"
       },
       {
@@ -496,6 +499,15 @@
         "colcol": 1,
         "valcol": 2,
         "sql": "SELECT  id\n,       d.day\n,       trunc(random() * 9 + 1) AS value\nFROM    generate_series(1, 12) id\nCROSS JOIN (VALUES (1, 'Mon'), (2, 'Tue'), (3, 'Wed'), (4, 'Thu'),\n                   (5, 'Fri'), (6, 'Sat'), (7, 'Sun')) AS d(n, day)\nORDER BY id, d.n"
+      },
+      {
+        "name": "Sessions per database and state",
+        "query_id": 54,
+        "description": "Demo of a heatmap in the wide form: one row per database, one column per state (active, idle, idle in transaction), as count(*) filter (…) gives it. The heatmap takes every number column as a column, in the order of the SQL, without rewriting the query.",
+        "graph": "heatmap",
+        "heat_layout": "wide",
+        "labelcol": 0,
+        "sql": "select datname as database,\n       count(*) filter (where state = 'active') as active,\n       count(*) filter (where state = 'idle') as idle,\n       count(*) filter (where state like 'idle in transaction%') as idle_in_tx\nfrom pg_stat_activity\nwhere backend_type = 'client backend'\ngroup by 1\norder by 1"
       }
     ]
   }

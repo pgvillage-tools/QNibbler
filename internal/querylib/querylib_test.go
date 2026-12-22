@@ -20,7 +20,7 @@ var _ = Describe("The built-in library", func() {
 			Expect(l.IsBranch(id)).To(BeTrue(), "root %q should be a folder", id)
 			for _, cid := range l.ChildIDs(id) {
 				n := l.Get(cid)
-				if n.Graph() != "" {
+				if n.Graph() != "" && !n.WideHeat() { // a wide heatmap has no value column
 					Expect(n.ValCol).NotTo(Equal(n.LabCol), "%s: label and value column are the same", l.Path(n))
 				}
 			}
