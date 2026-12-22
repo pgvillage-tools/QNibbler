@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Health report – 2026-12-21 14:54</title>
+<title>Health report – 2026-12-22 08:03</title>
 <style>
   :root {
     --brand: #026E9F; --bg: #ffffff; --fg: #1d2733; --muted: #66717d; --line: #dde3e8;
@@ -99,9 +99,9 @@
 </header>
 <hr>
 <table class="meta">
-  <tr><td>Reporter version</td><td>QNibbler 2.15.0</td></tr>
+  <tr><td>Reporter version</td><td>QNibbler 2.16.0</td></tr>
   <tr><td>Reporter author</td><td>R. de Laat</td></tr>
-  <tr><td>Report generated</td><td>2026-12-21 14:54:11 (1.00 s)</td></tr>
+  <tr><td>Report generated</td><td>2026-12-22 08:03:13 (1.53 s)</td></tr>
   <tr><td>Server version</td><td>PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)</td></tr>
   <tr><td>Connect string used</td><td><code>host=&#39;/tmp/pgt&#39; port=&#39;55432&#39; user=&#39;postgres&#39; dbname=&#39;postgres&#39; application_name=&#39;QNibbler&#39; connect_timeout=&#39;15&#39;</code></td></tr>
 </table>
@@ -127,7 +127,7 @@
 <ul class="findings">
 <li><span class="pill warn">Warning</span> <a href="#security_1">SSL on the server?</a> – ssl = off</li>
 <li><span class="pill warn">Warning</span> <a href="#security_4">pg_hba.conf rules</a> – 117: auth_method = trust</li>
-<li><span class="pill warn">Warning</span> <a href="#performance_1">Cache hit ratio per database</a> – postgres: cache_hit_pct = 97.19 (below 99)</li>
+<li><span class="pill warn">Warning</span> <a href="#performance_1">Cache hit ratio per database</a> – postgres: cache_hit_pct = 97.09 (below 99)</li>
 </ul>
 <button class="filter-btn" id="only-findings">Show only findings</button>
 
@@ -165,7 +165,7 @@
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Server version and uptime</h3>
-    <span class="time">40 ms · <a href="#toc">top</a></span>
+    <span class="time">59 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">PostgreSQL version, start time and uptime of the server.</div>
   
@@ -181,7 +181,7 @@
       <div class="scroll"><table>
         <thead><tr><th>version</th><th>started</th><th>uptime</th><th>standby</th></tr></thead>
         <tbody>
-        <tr><td>PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit</td><td>2026-12-21 14:51:44.370382&#43;01</td><td>00:02:27</td><td>f</td></tr>
+        <tr><td>PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit</td><td>2026-12-22 08:02:44.724829&#43;01</td><td>00:00:29</td><td>f</td></tr>
         </tbody>
       </table></div>
       
@@ -200,7 +200,7 @@
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Databases by size</h3>
-    <span class="time">34 ms · <a href="#toc">top</a></span>
+    <span class="time">56 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">All databases (templates left out), largest first.</div>
   
@@ -243,7 +243,7 @@ order by bytes desc</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Key settings</h3>
-    <span class="time">44 ms · <a href="#toc">top</a></span>
+    <span class="time">40 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">The settings that matter most for memory, connections, WAL and logging, in readable units.</div>
   
@@ -290,7 +290,7 @@ order by bytes desc</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Autovacuum switched on?</h3>
-    <span class="time">38 ms · <a href="#toc">top</a></span>
+    <span class="time">40 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Autovacuum removes dead rows and prevents transaction ID wraparound. It should always be on.</div>
   
@@ -323,7 +323,7 @@ order by bytes desc</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Password encryption md5?</h3>
-    <span class="time">34 ms · <a href="#toc">top</a></span>
+    <span class="time">46 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">md5 password hashes are outdated; scram-sha-256 is the safe choice (default since PostgreSQL 14).</div>
   
@@ -356,7 +356,7 @@ order by bytes desc</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Settings changed from default</h3>
-    <span class="time">32 ms · <a href="#toc">top</a></span>
+    <span class="time">46 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Every setting of the server that does not have its built-in default value, where it was set, and whether a restart is still needed. Settings made by the session running the query itself (read-only mode, statement timeout, application name) are left out.</div>
   
@@ -408,7 +408,7 @@ order by name</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>All settings</h3>
-    <span class="time">29 ms · <a href="#toc">top</a></span>
+    <span class="time">65 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">All settings for this server, grouped by category, in readable units, with where each was set.</div>
   
@@ -811,7 +811,7 @@ order by category, name</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Extensions installed</h3>
-    <span class="time">32 ms · <a href="#toc">top</a></span>
+    <span class="time">57 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Extensions installed in this database, with the newest version available on the server.</div>
   
@@ -851,7 +851,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Extensions available</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">48 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">All extensions that can be installed, with their versions.</div>
   
@@ -934,7 +934,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Tablespaces</h3>
-    <span class="time">29 ms · <a href="#toc">top</a></span>
+    <span class="time">48 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Tablespaces with owner, location and size.</div>
   
@@ -972,7 +972,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Tables per tablespace</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">43 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Number of user tables per tablespace (&#39;pg_catalog&#39; and &#39;information_schema&#39; left out).</div>
   
@@ -990,7 +990,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Largest tables</h3>
-    <span class="time">29 ms · <a href="#toc">top</a></span>
+    <span class="time">48 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Top 25 tables by total size (table &#43; indexes &#43; TOAST).</div>
   
@@ -1015,7 +1015,7 @@ limit 25</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Unused indexes</h3>
-    <span class="time">31 ms · <a href="#toc">top</a></span>
+    <span class="time">51 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Indexes never used since the statistics were reset (unique indexes left out). They cost space and slow down writes.</div>
   
@@ -1042,7 +1042,7 @@ order by pg_relation_size(s.indexrelid) desc</pre></details>
   <div class="check-head">
     <span class="pill warn">Warning</span>
     <h3>SSL on the server?</h3>
-    <span class="time">26 ms · <a href="#toc">top</a></span>
+    <span class="time">44 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">With ssl = off every connection, including passwords during login and all data, travels unencrypted over the network.</div>
   <div class="reason warn">ssl = off<span class="advice">Configure a certificate and set ssl = on (no restart needed: reload), then use sslmode=require in clients.</span></div>
@@ -1075,7 +1075,7 @@ order by pg_relation_size(s.indexrelid) desc</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Superusers that can log in</h3>
-    <span class="time">27 ms · <a href="#toc">top</a></span>
+    <span class="time">40 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Every superuser can do anything, including reading files on the server. Keep this list short.</div>
   
@@ -1108,7 +1108,7 @@ order by pg_relation_size(s.indexrelid) desc</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>SSL usage of connections</h3>
-    <span class="time">27 ms · <a href="#toc">top</a></span>
+    <span class="time">40 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Client connections with and without SSL, and the SSL version used.</div>
   
@@ -1146,7 +1146,7 @@ order by 2 desc</pre></details>
   <div class="check-head">
     <span class="pill warn">Warning</span>
     <h3>pg_hba.conf rules</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">47 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">The client authentication rules of pg_hba.conf as the server reads them: which users may connect to which databases, from where, and how they must log in. A warning for every &#39;trust&#39; rule, which lets clients in without a password; the column error shows a line the server could not use. Readable by superusers only, unless access was granted.</div>
   <div class="reason warn">117: auth_method = trust<span class="advice">A &#39;trust&#39; rule lets clients in without a password; restrict it to local maintenance or remove it.</span></div>
@@ -1190,23 +1190,23 @@ order by line_number</pre></details>
   <div class="check-head">
     <span class="pill warn">Warning</span>
     <h3>Cache hit ratio per database</h3>
-    <span class="time">31 ms · <a href="#toc">top</a></span>
+    <span class="time">46 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Share of block reads served from shared buffers. Below about 99% on an OLTP database, look at shared_buffers.</div>
-  <div class="reason warn">postgres: cache_hit_pct = 97.19 (below 99)<span class="advice">A low hit ratio means many reads from disk: check shared_buffers and the queries that read most.</span></div>
+  <div class="reason warn">postgres: cache_hit_pct = 97.09 (below 99)<span class="advice">A low hit ratio means many reads from disk: check shared_buffers and the queries that read most.</span></div>
   
   
   
     
       
-      <svg class="chart" viewBox="0 0 720 76" width="720" role="img" aria-label="cache_hit_pct" xmlns="http://www.w3.org/2000/svg"><text x="220" y="16" class="axis-title">cache_hit_pct</text><line x1="220.0" y1="24" x2="220.0" y2="52" class="grid"/><text x="220.0" y="70" class="tick" text-anchor="middle">0</text><line x1="327.5" y1="24" x2="327.5" y2="52" class="grid"/><text x="327.5" y="70" class="tick" text-anchor="middle">25</text><line x1="435.0" y1="24" x2="435.0" y2="52" class="grid"/><text x="435.0" y="70" class="tick" text-anchor="middle">50</text><line x1="542.5" y1="24" x2="542.5" y2="52" class="grid"/><text x="542.5" y="70" class="tick" text-anchor="middle">75</text><line x1="650.0" y1="24" x2="650.0" y2="52" class="grid"/><text x="650.0" y="70" class="tick" text-anchor="middle">100</text><text x="212" y="44" class="label" text-anchor="end"><title>postgres</title>postgres</text><rect x="220.0" y="32" width="417.9" height="16" rx="3" fill="#026e9f"><title>postgres: 97.19</title></rect><text x="643.9" y="44" class="value">97.19</text></svg>
+      <svg class="chart" viewBox="0 0 720 76" width="720" role="img" aria-label="cache_hit_pct" xmlns="http://www.w3.org/2000/svg"><text x="220" y="16" class="axis-title">cache_hit_pct</text><line x1="220.0" y1="24" x2="220.0" y2="52" class="grid"/><text x="220.0" y="70" class="tick" text-anchor="middle">0</text><line x1="327.5" y1="24" x2="327.5" y2="52" class="grid"/><text x="327.5" y="70" class="tick" text-anchor="middle">25</text><line x1="435.0" y1="24" x2="435.0" y2="52" class="grid"/><text x="435.0" y="70" class="tick" text-anchor="middle">50</text><line x1="542.5" y1="24" x2="542.5" y2="52" class="grid"/><text x="542.5" y="70" class="tick" text-anchor="middle">75</text><line x1="650.0" y1="24" x2="650.0" y2="52" class="grid"/><text x="650.0" y="70" class="tick" text-anchor="middle">100</text><text x="212" y="44" class="label" text-anchor="end"><title>postgres</title>postgres</text><rect x="220.0" y="32" width="417.5" height="16" rx="3" fill="#026e9f"><title>postgres: 97.09</title></rect><text x="643.5" y="44" class="value">97.09</text></svg>
       
       
       <div class="table-container">
       <div class="scroll"><table>
         <thead><tr><th>database</th><th>cache_hit_pct</th><th>blks_read</th><th>blks_hit</th></tr></thead>
         <tbody>
-        <tr><td>postgres</td><td class="num">97.19</td><td class="num">242</td><td class="num">8367</td></tr>
+        <tr><td>postgres</td><td class="num">97.09</td><td class="num">240</td><td class="num">8013</td></tr>
         </tbody>
       </table></div>
       
@@ -1228,7 +1228,7 @@ order by 2 nulls last</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Connection usage</h3>
-    <span class="time">27 ms · <a href="#toc">top</a></span>
+    <span class="time">43 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Client sessions in use compared with max_connections.</div>
   
@@ -1265,7 +1265,7 @@ where backend_type = &#39;client backend&#39;</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Connections per state</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">44 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Client sessions grouped by state (active, idle, idle in transaction, ...).</div>
   
@@ -1302,7 +1302,7 @@ order by 2 desc</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Long running queries (&gt; 5 minutes)</h3>
-    <span class="time">30 ms · <a href="#toc">top</a></span>
+    <span class="time">46 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Statements running for more than 5 minutes.</div>
   
@@ -1320,7 +1320,7 @@ order by 2 desc</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Idle in transaction (&gt; 1 minute)</h3>
-    <span class="time">29 ms · <a href="#toc">top</a></span>
+    <span class="time">56 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Sessions with an open transaction that do nothing for more than 1 minute. They block vacuum and can hold locks.</div>
   
@@ -1338,7 +1338,7 @@ order by 2 desc</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Blocked sessions</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">45 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Sessions waiting for a lock, and who is blocking them.</div>
   
@@ -1366,7 +1366,7 @@ order by a.query_start</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Last autovacuum (summary)</h3>
-    <span class="time">29 ms · <a href="#toc">top</a></span>
+    <span class="time">47 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">When autovacuum last reached the table it visited longest ago, when it last ran at all, and how many tables were never vacuumed.</div>
   
@@ -1401,7 +1401,7 @@ order by a.query_start</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Tables by day of their last autovacuum</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">52 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">For each day, how many tables had their most recent autovacuum then. PostgreSQL keeps only the last autovacuum per table, so this is not a history.</div>
   
@@ -1423,7 +1423,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Dead rows (more than 1,000)</h3>
-    <span class="time">30 ms · <a href="#toc">top</a></span>
+    <span class="time">44 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Tables with more than 1,000 dead rows, highest share of dead rows first. Warning above 20% dead, critical above 50%.</div>
   
@@ -1441,7 +1441,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Transaction ID wraparound</h3>
-    <span class="time">32 ms · <a href="#toc">top</a></span>
+    <span class="time">43 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">How far each database is towards transaction ID wraparound. Autovacuum normally keeps this well below 50%.</div>
   
@@ -1480,7 +1480,7 @@ order by 2 desc</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Tables without vacuum</h3>
-    <span class="time">30 ms · <a href="#toc">top</a></span>
+    <span class="time">42 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Tables never vacuumed, manually or automatically, since the statistics were reset. Small or new tables are often fine; look at the ones with dead rows.</div>
   
@@ -1506,7 +1506,7 @@ order by n_dead_tup desc</pre></details>
   <div class="check-head">
     <span class="pill info">Info</span>
     <h3>Standby servers</h3>
-    <span class="time">28 ms · <a href="#toc">top</a></span>
+    <span class="time">45 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Standbys and other WAL receivers connected to this server, how far behind they are in WAL and in time.</div>
   
@@ -1528,7 +1528,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>Replication slots</h3>
-    <span class="time">33 ms · <a href="#toc">top</a></span>
+    <span class="time">43 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">An inactive slot keeps WAL on disk until it is used or dropped.</div>
   
@@ -1549,7 +1549,7 @@ order by 1</pre></details>
   <div class="check-head">
     <span class="pill ok">OK</span>
     <h3>WAL archiving failing?</h3>
-    <span class="time">32 ms · <a href="#toc">top</a></span>
+    <span class="time">40 ms · <a href="#toc">top</a></span>
   </div>
   <div class="explain">Archiver statistics (cumulative since the last statistics reset). Critical when the last attempt failed: WAL is piling up and backups are incomplete. Old failures that were followed by successful archiving are only shown.</div>
   
@@ -1582,7 +1582,7 @@ order by 1</pre></details>
 
 <footer>
   <hr>
-  Generated by QNibbler 2.15.0 – Nibble-IT PostgreSQL Database Browser. Values come straight from the
+  Generated by QNibbler 2.16.0 – Nibble-IT PostgreSQL Database Browser. Values come straight from the
   PostgreSQL statistics views; counters are cumulative since the last statistics reset.
 </footer>
 </div>

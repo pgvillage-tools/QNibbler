@@ -68,7 +68,7 @@ bash build/package.sh 2.0.0 mac  # one target
 ## Tests
 
 The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers
-(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 650 specs in 22 packages;
+(`go.mod`: Ginkgo v2.35.0, Gomega v1.44.0, as in pgdemo). 667 specs in 23 packages;
 they need no database and no screen, and run in about a second:
 
 ```sh
@@ -105,11 +105,12 @@ Writing specs (lessons from pgdemo and this conversion):
 | `internal/locktree` | 16 | a real lock chain (root, waiters, order, summary, labels, detail), a deadlock, locks in plain words |
 | `internal/mdhtml` | 25 | Markdown to HTML: heading ids as GitHub makes them, paragraphs, lists, tables (a `|` inside code), code blocks, bold, italic, links, everything else escaped; the page (title, logo inside, chapters, nothing from the internet); the jump page; the documentation folder (every file, a page per .md, hidden files left out, readable by all, a jump to a missing chapter refused); the shipped manual; nothing in docs/ loads from the internet; the sample report made by this version |
 | `internal/nibbler` | 6 | every frame and mood at the right size, the meal, the moods' durations |
+| `internal/optsql` | 17 | optional parts `[[ … ]]`: required and optional names, a part kept without its brackets or left out whole, a part with two names, required values, `{name:ident}`, PostgreSQL's own brackets and brackets in strings, names, comments and dollar quotes left alone, the end of a part past strings and comments, a part without an end, a value cannot add brackets or names, the layout after Format |
 | `internal/params` | 17 | `{name}` parameters: literals, identifiers, NULL, not in literals/comments/dollar quotes, injection quoted, errors |
 | `internal/pg` | 9 | booleans in cells, the quoted connection string, the password hidden |
 | `internal/plan` | 18 | estimated, analyzed, nested and disk-sort plans: shares, findings, advice; parse errors; filter columns (1 spec only prints, with `DUMP=1`) |
 | `internal/pulse` | 19 | rates between samples, tile levels, a standby, the history, number formats, every tile opens a built-in query |
-| `internal/querylib` | 60 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library (54 queries, rules, look further), QNibble 1 files, finding a query, heatmap fields (the wide-form demos); internal numbers (from 1000, text ids, duplicates, next_id, copies, deleted numbers, the built-in 1–999); the status, min_version and see fields; a new library of your own (empty, a first folder saved alone, numbers from 1000); a description of only tabs or spaces read and saved as none |
+| `internal/querylib` | 60 | editing the tree (add, rename, move, delete), saving with a backup, a change on disk, detail queries, the built-in library (55 queries, rules, look further), QNibble 1 files, finding a query, heatmap fields (the wide-form demos); internal numbers (from 1000, text ids, duplicates, next_id, copies, deleted numbers, the built-in 1–999); the status, min_version and see fields; a new library of your own (empty, a first folder saved alone, numbers from 1000); a description of only tabs or spaces read and saved as none |
 | `internal/status` | 10 | status rules: the column by name or position, thresholds, rows, OK and Info, the JSON form; an empty rule is Info; statuses |
 | `internal/report` | 63 | the built-in reports (chapters, every query in the library and able to run, look further); building a report from the libraries (own first, title, show, rows, status of an entry, removed queries, parameters); rules; a full run with a fake database, the HTML (escaped, subtitle, introductions, line chart and heatmap with its legend, the wide form, table or chart only, rows shown but all rated, "For information", "1 warning", the logo inside the report); the `.qnr` report file (the same report as from the library, numbers of the file, a query used twice copied once, look further along, left out: parameters and removed queries, refused files); importing a `.qnr` file (copies in a new folder named after the report, never linked, numbers of your own, look further and entries pointing to the copies, free titles and folder names, an empty library, refused files); a cancelled run; the report file (empty, saved, .bak, changed on disk, which reports use a query, refused files) |
 | `internal/resultset` | 32 | cells and CSV, chart series, a wide result for a heatmap, summaries, sorting, TSV/JSON/Excel export, Excel column names, a subset |
@@ -177,6 +178,32 @@ same placeholders as plain text, for the title above the second grid. A detail q
 that could change something is not run on a click. The starter library has two
 examples: *Security / Roles and their tables* and *Storage / Tables and their indexes*.
 In the edit dialog (pencil) the detail is in *Detail name* and *Detail SQL*.
+
+### Values asked when a query runs: `{name}` and `[[ … ]]`
+
+A query's own SQL can have `{name}` placeholders too. Running it opens a box with a field
+per name; values are filled in as in detail queries (quoted, `{name:ident}` for a name).
+A part in double brackets is **optional**: it is used only when every name in it has a
+value, and left out whole otherwise.
+
+```sql
+select usename, datname, state, query from pg_stat_activity
+where backend_type = 'client backend'
+[[and usename = {username}]]
+[[and datname = {database}]]
+```
+
+A `{name}` outside double brackets is required. `[[ … ]]` only counts when it holds a
+`{name}` and is not inside a string, a quoted name, a comment or a dollar-quoted body, so
+PostgreSQL's own brackets (`tags[1]`, `ARRAY[[1,2],[3,4]]`) never clash. The last values
+are kept per query for the session (not on disk); Refresh repeats the SQL as it ran;
+History keeps it. Reports, the Advisor and QNReporter skip such queries, as they skip
+detail queries. Format puts each part on a line of its own.
+
+Nothing in the query file marks it: the notation lives only in the SQL. All of it is in
+`internal/optsql` (with its specs) and `ui_optsql.go`; QNibbler calls it at two points,
+`askParams` in `runSQL` (ui_query.go) and `optsql.Layout` in `formatSQL` (ui_format.go).
+Taking it out is deleting those two files and those two lines.
 
 Problems (a query without SQL, two queries with the same name in one folder,
 an unknown graph type) don't stop loading: *File > Reload query file* lists them.

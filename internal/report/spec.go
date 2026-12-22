@@ -279,7 +279,7 @@ type Lookup func(id int) (n *querylib.Node, path string)
 // Problems of an entry, shown in the report instead of a result.
 const (
 	ProblemRemoved = "A query of this chapter is no longer in the library."
-	ProblemParams  = "This query needs a row of a master query ({name} parameters), so it cannot run in a report."
+	ProblemParams  = "This query has {name} parameters (values from a master row, or asked when it runs), so it cannot run in a report."
 )
 
 // Build makes the report's run model from a report and the query libraries.

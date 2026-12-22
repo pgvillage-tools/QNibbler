@@ -196,14 +196,14 @@ var _ = Describe("The Add queries tree", func() {
 	It("shows the built-in queries, then yours, as in the main window", func() {
 		Expect(t.children("")).To(Equal([]string{"b", id("Mine")}))
 		Expect(t.label("b")).To(Equal("Built-in"))
-		Expect(t.label(id("Built-in / Activity / Session detail"))).To(ContainSubstring("needs a master row"))
+		Expect(t.label(id("Built-in / Activity / Session detail"))).To(ContainSubstring("asks for values"))
 		Expect(t.label(id("Mine / Sizes"))).To(ContainSubstring("already in this report"))
 	})
 
 	It("ticks every query of a folder and its subfolders, but not the greyed ones", func() {
 		t.tick(id("Mine"), true)
 		Expect(names(t.chosen())).To(Equal([]string{"Dead rows", "Bloat", "Sizes"}))
-		Expect(t.skipped()).To(Equal(1), "Row detail needs a master row")
+		Expect(t.skipped()).To(Equal(1), "Row detail asks for a value")
 		Expect(t.label(id("Mine"))).To(Equal("Mine"), "all ticked: no count")
 	})
 
@@ -243,6 +243,6 @@ var _ = Describe("The Add queries tree", func() {
 	It("leaves out the built-in branch when there is none, and says what was added", func() {
 		Expect(newPickTree(nil, querylib.Empty(), nil).children("")).To(BeEmpty())
 		Expect(addedText(3, 0, "Chapter 1")).To(Equal("Added 3 queries to Chapter 1"))
-		Expect(addedText(1, 2, "Vacuum")).To(Equal("Added 1 query to Vacuum · skipped 2 queries that need a master row"))
+		Expect(addedText(1, 2, "Vacuum")).To(Equal("Added 1 query to Vacuum · skipped 2 queries that ask for values"))
 	})
 })

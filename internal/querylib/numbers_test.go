@@ -151,7 +151,7 @@ var _ = Describe("Internal query numbers", func() {
 			}
 			Expect(rules).To(Equal(15))
 			Expect(sees).To(Equal(9))
-			Expect(l.Count()).To(Equal(54))
+			Expect(l.Count()).To(Equal(55))
 		})
 
 		It("becomes a library of your own, numbered from 1000, when saved as a file", func() {

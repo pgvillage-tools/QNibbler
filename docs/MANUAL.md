@@ -83,6 +83,32 @@ mode. *Not now* keeps the window open, so you can browse the queries without a d
   and findings in plain words. *Query › Explain analyze…* runs the query and measures
   it. *Text* shows the plan as psql does.
 
+### Values asked when a query runs
+
+A query can ask for values. Write `{name}` where a value goes; a part in **double
+brackets** is optional and only used when its value is given:
+
+```sql
+select usename, datname, state, query
+from pg_stat_activity
+where backend_type = 'client backend'
+[[and usename = {username}]]
+[[and datname = {database}]]
+```
+
+Run (or a click with *Run on click*) opens a small box with a field per name. A filled
+field puts its value in, always quoted, so a value can never change the query; an empty
+field leaves its whole `[[ … ]]` part out, so the query shows everything. A `{name}`
+outside double brackets must be filled in. Enter runs, Esc cancels. The box remembers
+the last values of each query until you close QNibbler; *Refresh* repeats the query with
+the same values without asking, and History shows the SQL as it ran. `{name:ident}` puts
+in a name instead of a value (`order by {column:ident}`).
+
+Double brackets in strings, comments, and PostgreSQL's own brackets (`tags[1]`,
+`ARRAY[[1,2],[3,4]]`) are left alone. *Format* puts each optional part on a line of its
+own. Queries that ask for values cannot run in a report or in the Advisor. The demo
+*QNibbler demo › Sessions, filter by user or database* shows how it works.
+
 ## Results
 
 - Click a **column header** to sort; click again to reverse.

@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"QNibbler/internal/optsql"
 	"QNibbler/internal/sqlfmt"
 )
 
@@ -18,6 +19,7 @@ import (
 // formatSQL formats text. It returns the new text and a short message.
 func formatSQL(text string) (string, string, bool) {
 	out, err := sqlfmt.Format(text)
+	out = optsql.Layout(out) // optional parts [[ … ]] on lines of their own (ui_optsql.go)
 	switch {
 	case err != nil:
 		return text, err.Error(), false

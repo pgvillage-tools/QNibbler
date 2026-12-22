@@ -277,7 +277,7 @@ func entryLabel(e *report.Entry, n *querylib.Node) string {
 	}
 	var notes []string
 	if len(params.Names(n.SQL)) > 0 {
-		notes = append(notes, "needs a master row: cannot run")
+		notes = append(notes, "asks for values: cannot run")
 	}
 	switch {
 	case n.Graph() == "":
@@ -918,8 +918,8 @@ func (b *reportBuilder) entryProps(e *report.Entry, ro bool) {
 	}, sf.ruleItems()...)...)
 	var notes []fyne.CanvasObject
 	if len(params.Names(n.SQL)) > 0 {
-		notes = append(notes, b.hint("⚠ This query needs a row of a master query ({name} parameters), so it cannot run in a report: "+
-			"the report shows it as a failed check."))
+		notes = append(notes, b.hint("⚠ This query has {name} parameters (values from a master row, or asked when it runs), "+
+			"so it cannot run in a report: the report shows it as a failed check."))
 	}
 	if n.Description != "" {
 		notes = append(notes, b.hint(n.Description))
@@ -976,7 +976,7 @@ func (b *reportBuilder) run() {
 func addedText(added, skipped int, chapter string) string {
 	s := "Added " + countWord(added, "query", "queries") + " to " + chapter
 	if skipped > 0 {
-		s += " · skipped " + countWord(skipped, "query that needs", "queries that need") + " a master row"
+		s += " · skipped " + countWord(skipped, "query that asks", "queries that ask") + " for values"
 	}
 	return s
 }

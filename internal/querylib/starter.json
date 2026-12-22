@@ -508,6 +508,12 @@
         "heat_layout": "wide",
         "labelcol": 0,
         "sql": "select datname as database,\n       count(*) filter (where state = 'active') as active,\n       count(*) filter (where state = 'idle') as idle,\n       count(*) filter (where state like 'idle in transaction%') as idle_in_tx\nfrom pg_stat_activity\nwhere backend_type = 'client backend'\ngroup by 1\norder by 1"
+      },
+      {
+        "name": "Sessions, filter by user or database",
+        "query_id": 55,
+        "description": "Demo of optional parts: Run asks for a user and a database. A part in double brackets [[ … ]] is only used when its value is given; leave both empty to see every client session. The values are remembered for this session.",
+        "sql": "select usename, datname, state, query\nfrom pg_stat_activity\nwhere backend_type = 'client backend'\n[[and usename = {username}]]\n[[and datname = {database}]]\norder by usename, datname"
       }
     ]
   }

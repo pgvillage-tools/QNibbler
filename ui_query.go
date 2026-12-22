@@ -60,6 +60,9 @@ func (u *appUI) runSQL(sql string, node *querylib.Node, explain bool) {
 		u.setStatus("Nothing to run")
 		return
 	}
+	if u.askParams(sql, node, explain) { // {name} and optional parts [[ … ]]: ui_optsql.go
+		return
+	}
 	if explain {
 		if !sqlguard.IsSingleRead(sql) {
 			dialog.ShowInformation("Explain", "Explain works on one statement that only reads (SELECT, WITH, VALUES, TABLE).\nSelect a single statement in the editor and try again.", u.w)

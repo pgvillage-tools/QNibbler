@@ -3,6 +3,28 @@
 Every version of QNibbler. The version number is in `build/VERSION` (see
 *Versioning* in the README); a new version starts with a line here.
 
+## 2.16.0 – 2026-12-22
+
+**Queries**
+
+- **Values asked when a query runs** (TODO 5): a `{name}` in a query's own SQL is asked
+  for in a small box when it runs, and a part in **double brackets** is optional: used
+  when its value is given, left out whole when it is empty.
+  `[[and usename = {username}]]`. Values are quoted as in detail queries. Enter runs,
+  Esc cancels; the last values are kept per query for the session; Refresh repeats the
+  SQL as it ran, History keeps it. PostgreSQL's own brackets and brackets in strings or
+  comments are left alone; Format puts each part on a line of its own. Nothing new in the
+  query file; all of it is in `internal/optsql` and `ui_optsql.go`, so it can be taken out
+  without a trace.
+- New built-in demo query *Sessions, filter by user or database* (QNibbler demo).
+- Queries with `{name}` are now described as "asks for values" (Add queries…, the Report
+  builder, the report) instead of "needs a master row": they still cannot run in a
+  report.
+
+**Sample report**
+
+- Made by 2.16.0, from a fresh test database.
+
 ## 2.15.0 – 2026-12-22
 
 **Charts**

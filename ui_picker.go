@@ -15,8 +15,8 @@ import (
 // Add queries… in the Report builder shows the libraries as a tree, as the
 // main window does: the built-in queries, then yours, folders closed. Clicking
 // a name opens or closes a folder; only the box ticks. Ticking a folder ticks
-// every query in it and its subfolders, except the greyed ones (they need a
-// master row); a partly ticked folder says "(3 of 5)". The search shows the
+// every query in it and its subfolders, except the greyed ones (they ask for
+// {name} values); a partly ticked folder says "(3 of 5)". The search shows the
 // queries with every word in their path or description and opens their
 // folders; ticks stay when the search changes. The chosen queries are added
 // in the order of the tree.
@@ -33,7 +33,7 @@ type pickNode struct {
 	path     string         // e.g. Built-in / Activity / Blocked sessions
 	node     *querylib.Node // nil for a folder
 	children []string
-	param    bool // needs a master row: cannot run in a report (greyed)
+	param    bool // asks for {name} values: cannot run in a report (greyed)
 	inUse    bool // already in this report
 }
 
@@ -247,7 +247,7 @@ func (t *pickTree) label(id string) string {
 	}
 	switch {
 	case p.param:
-		return p.name + "  (needs a master row: cannot run in a report)"
+		return p.name + "  (asks for values: cannot run in a report)"
 	case p.inUse:
 		return p.name + "  (already in this report)"
 	}
